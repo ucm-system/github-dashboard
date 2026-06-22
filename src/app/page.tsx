@@ -10,10 +10,77 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { RefreshCw, Download, Trash2, Plus, GitBranch, MessageSquare, GitPullRequest, GitCommit, Users, Edit, Save, Moon, Sun, Settings, CheckCircle2, GitMerge } from "lucide-react";
+import { RefreshCw, Download, Trash2, Plus, GitBranch, MessageSquare, GitPullRequest, GitCommit, Users, Edit, Save, Moon, Sun, Settings, CalendarIcon, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
+import { format } from "date-fns";
+import type { DateRange } from "react-day-picker";
+
+/** Format a Date as YYYY-MM-DD (for the statistics API + CSV filename). */
+function toYmd(date: Date): string {
+  return format(date, "yyyy-MM-dd");
+}
+
+/** Parse YYYY-MM-DD into a Date at local midnight (avoids UTC off-by-one). */
+function parseYmd(value: string): Date | undefined {
+  if (!value) return undefined;
+  const [y, m, d] = value.split("-").map(Number);
+  if (!y || !m || !d) return undefined;
+  return new Date(y, m - 1, d);
+}
+
+/** Start of the current month → today, as YYYY-MM-DD. */
+function thisMonthRange(): { start: string; end: string } {
+  const now = new Date();
+  return {
+    start: toYmd(new Date(now.getFullYear(), now.getMonth(), 1)),
+    end: toYmd(now),
+  };
+}
+
+/** Jan 1 of the current year → today, as YYYY-MM-DD. */
+function thisYearRange(): { start: string; end: string } {
+  const now = new Date();
+  return {
+    start: toYmd(new Date(now.getFullYear(), 0, 1)),
+    end: toYmd(now),
+  };
+}
+
+/**
+ * Resolve a time-range selection into either a {days} preset or a
+ * {startDate, endDate} date range, in the form the statistics API expects.
+ * "month" / "year" are date-range presets computed from the current date.
+ */
+function resolveTimeRange(
+  timeRange: string,
+  customStartDate: string,
+  customEndDate: string
+): { days: number } | { startDate: string; endDate: string } {
+  if (timeRange === "custom" && customStartDate && customEndDate) {
+    return { startDate: customStartDate, endDate: customEndDate };
+  }
+  if (timeRange === "month") {
+    const r = thisMonthRange();
+    return { startDate: r.start, endDate: r.end };
+  }
+  if (timeRange === "year") {
+    const r = thisYearRange();
+    return { startDate: r.start, endDate: r.end };
+  }
+  return { days: parseInt(timeRange, 10) };
+}
+
+/** Convert the start/end strings into a react-day-picker DateRange. */
+function toRange(start: string, end: string): DateRange | undefined {
+  const from = parseYmd(start);
+  const to = parseYmd(end);
+  if (!from || !to) return undefined;
+  return { from, to };
+}
 
 interface Repository {
   id: string;
@@ -61,24 +128,42 @@ export default function GitHubStatsPage() {
   const [editRepoToken, setEditRepoToken] = useState("");
   const [editRepoActive, setEditRepoActive] = useState(true);
 
-  // Custom date range
+  // Time range: preset ("0" | "7" | "30" | "90") or "custom".
+  // customStartDate/customEndDate are kept as YYYY-MM-DD strings for API compatibility.
   const [timeRange, setTimeRange] = useState<string>("30");
-  const [showCustomDateDialog, setShowCustomDateDialog] = useState(false);
   const [customStartDate, setCustomStartDate] = useState("");
   const [customEndDate, setCustomEndDate] = useState("");
+  const [rangePickerOpen, setRangePickerOpen] = useState(false);
+  // `range` is the calendar selection; it commits to customStartDate/customEndDate
+  // as soon as a complete range (from + to) is picked. The popover stays open so the
+  // user can keep adjusting (shadcn DatePickerWithRange behaviour — no auto-close).
+  const [range, setRange] = useState<DateRange | undefined>(() => toRange(customStartDate, customEndDate));
 
-  const handleTimeRangeChange = (value: string) => {
-    if (value === "custom") {
-      setShowCustomDateDialog(true);
-    } else {
-      setTimeRange(value);
+  // Live update from the calendar: commit a complete range immediately, but don't
+  // close the popover (the user closes it by clicking away / pressing Esc).
+  const handleRangeSelect = (r: DateRange | undefined) => {
+    setRange(r);
+    if (r?.from && r?.to) {
+      setCustomStartDate(toYmd(r.from));
+      setCustomEndDate(toYmd(r.to));
+      setTimeRange("custom");
     }
   };
 
-  const applyCustomDateRange = () => {
-    if (customStartDate && customEndDate) {
-      setTimeRange("custom");
-      setShowCustomDateDialog(false);
+  // A preset shortcut: commit and close.
+  const selectPreset = (value: string) => {
+    setTimeRange(value);
+    setRangePickerOpen(false);
+  };
+
+  const onPopoverOpenChange = (open: boolean) => {
+    setRangePickerOpen(open);
+    // Seed the calendar with the current custom range, or the last 30 days, when opening.
+    if (open && (!range?.from || !range?.to)) {
+      const to = new Date();
+      const from = new Date();
+      from.setDate(from.getDate() - 30);
+      setRange({ from, to });
     }
   };
 
@@ -95,12 +180,12 @@ export default function GitHubStatsPage() {
 
   // Load statistics when repository or date range changes
   useEffect(() => {
-    if (selectedRepo && timeRange) {
-      if (timeRange === "custom" && customStartDate && customEndDate) {
-        loadStatisticsByDateRange(selectedRepo.id, customStartDate, customEndDate);
-      } else if (timeRange !== "custom") {
-        loadStatistics(selectedRepo.id, parseInt(timeRange));
-      }
+    if (!selectedRepo) return;
+    const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+    if ("days" in r) {
+      loadStatistics(selectedRepo.id, r.days);
+    } else if (r.startDate && r.endDate) {
+      loadStatisticsByDateRange(selectedRepo.id, r.startDate, r.endDate);
     }
   }, [selectedRepo, timeRange, customStartDate, customEndDate]);
 
@@ -158,12 +243,12 @@ export default function GitHubStatsPage() {
     try {
       setRefreshing(true);
       const body: any = { repositoryId: selectedRepo.id };
-
-      if (timeRange === "custom" && customStartDate && customEndDate) {
-        body.startDate = customStartDate;
-        body.endDate = customEndDate;
+      const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+      if ("days" in r) {
+        body.days = r.days;
       } else {
-        body.days = parseInt(timeRange);
+        body.startDate = r.startDate;
+        body.endDate = r.endDate;
       }
 
       const response = await fetch("/api/statistics/refresh", {
@@ -184,11 +269,7 @@ export default function GitHubStatsPage() {
       if (data.success) {
         const { commits, pullRequests, issues } = data.data;
         toast.success(`Statistics refreshed: ${commits} commits, ${pullRequests} PRs, ${issues} issues`);
-        if (timeRange === "custom" && customStartDate && customEndDate) {
-          loadStatisticsByDateRange(selectedRepo.id, customStartDate, customEndDate);
-        } else {
-          loadStatistics(selectedRepo.id, parseInt(timeRange));
-        }
+        reloadCurrentStats();
       } else {
         toast.error(data.error || "Failed to refresh statistics");
       }
@@ -293,11 +374,11 @@ export default function GitHubStatsPage() {
     try {
       // Build URL with time range parameters
       let url = `/api/export?repositoryId=${selectedRepo.id}&format=csv`;
-
-      if (timeRange === "custom" && customStartDate && customEndDate) {
-        url += `&startDate=${customStartDate}&endDate=${customEndDate}`;
-      } else if (timeRange !== "custom") {
-        url += `&days=${timeRange}`;
+      const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+      if ("days" in r) {
+        url += `&days=${r.days}`;
+      } else {
+        url += `&startDate=${r.startDate}&endDate=${r.endDate}`;
       }
 
       const response = await fetch(url);
@@ -306,7 +387,7 @@ export default function GitHubStatsPage() {
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `statistics-${selectedRepo.name}-${Date.now()}.csv`;
+        a.download = `statistics-${selectedRepo.name}-${getRangeSlug()}.csv`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -360,13 +441,7 @@ export default function GitHubStatsPage() {
         setUserRealNameInput("");
         loadUsers();
         // Reload statistics to reflect changes
-        if (selectedRepo) {
-          if (timeRange === "custom" && customStartDate && customEndDate) {
-            loadStatisticsByDateRange(selectedRepo.id, customStartDate, customEndDate);
-          } else {
-            loadStatistics(selectedRepo.id, parseInt(timeRange));
-          }
-        }
+        reloadCurrentStats();
       } else {
         toast.error(data.error || "Failed to update user");
       }
@@ -376,18 +451,60 @@ export default function GitHubStatsPage() {
     }
   };
 
+  /** Reload statistics for the selected repo using the current time-range selection. */
+  const reloadCurrentStats = () => {
+    if (!selectedRepo) return;
+    const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+    if ("days" in r) {
+      loadStatistics(selectedRepo.id, r.days);
+    } else if (r.startDate && r.endDate) {
+      loadStatisticsByDateRange(selectedRepo.id, r.startDate, r.endDate);
+    }
+  };
+
   const getFormattedDateRange = () => {
-    if (timeRange === "custom" && customStartDate && customEndDate) {
-      return `${customStartDate} to ${customEndDate}`;
+    if (timeRange === "custom" || timeRange === "month" || timeRange === "year") {
+      const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+      if ("startDate" in r) {
+        const from = parseYmd(r.startDate);
+        const to = parseYmd(r.endDate);
+        if (from && to) return `${format(from, "MMM d, yyyy")} – ${format(to, "MMM d, yyyy")}`;
+      }
+      return timeRange === "month" ? "This Month" : timeRange === "year" ? "This Year" : "Custom range";
     }
-    const dayCount = parseInt(timeRange);
-    if (dayCount === 0) {
-      return "All Time";
-    }
+    const dayCount = parseInt(timeRange, 10);
+    if (isNaN(dayCount) || dayCount === 0) return "All Time";
     const endDate = new Date();
     const startDate = new Date();
     startDate.setDate(startDate.getDate() - dayCount);
-    return `${startDate.toISOString().split('T')[0]} to ${endDate.toISOString().split('T')[0]}`;
+    return `${format(startDate, "MMM d, yyyy")} – ${format(endDate, "MMM d, yyyy")}`;
+  };
+
+  /** Short label shown on the range-picker trigger button. */
+  const getRangeLabel = () => {
+    if (timeRange === "month") return "This Month";
+    if (timeRange === "year") return "This Year";
+    if (timeRange === "custom") {
+      const from = parseYmd(customStartDate);
+      const to = parseYmd(customEndDate);
+      if (from && to) return `${format(from, "MMM d, yyyy")} – ${format(to, "MMM d, yyyy")}`;
+      return "Select range";
+    }
+    const dayCount = parseInt(timeRange, 10);
+    if (isNaN(dayCount) || dayCount === 0) return "All Time";
+    return `Last ${dayCount} days`;
+  };
+
+  /** Filesystem-safe slug for the CSV filename (e.g. "last-30-days", "all-time", "2026-01-05_to_2026-02-03"). */
+  const getRangeSlug = () => {
+    const r = resolveTimeRange(timeRange, customStartDate, customEndDate);
+    if ("startDate" in r) {
+      if (timeRange === "month") return "this-month";
+      if (timeRange === "year") return "this-year";
+      return `${r.startDate}_to_${r.endDate}`;
+    }
+    if (r.days === 0) return "all-time";
+    return `last-${r.days}-days`;
   };
 
   const calculateTotalStats = () => {
@@ -397,9 +514,6 @@ export default function GitHubStatsPage() {
         totalPRs: acc.totalPRs + stat.prOpenCount + stat.prMergedCount + stat.prClosedCount,
         totalReviews: acc.totalReviews + stat.reviewCount,
         totalValidReviews: acc.totalValidReviews + (stat.validReviewCount || 0),
-        totalApprovals: acc.totalApprovals + (stat.approvalCount || 0),
-        totalMerges: acc.totalMerges + (stat.mergeCount || 0),
-        totalIssues: acc.totalIssues + stat.issueCount,
         totalAdditions: acc.totalAdditions + (stat.additions || 0),
         totalDeletions: acc.totalDeletions + (stat.deletions || 0),
         totalUsers: statistics.length,
@@ -409,9 +523,6 @@ export default function GitHubStatsPage() {
         totalPRs: 0,
         totalReviews: 0,
         totalValidReviews: 0,
-        totalApprovals: 0,
-        totalMerges: 0,
-        totalIssues: 0,
         totalAdditions: 0,
         totalDeletions: 0,
         totalUsers: 0,
@@ -509,6 +620,7 @@ export default function GitHubStatsPage() {
             <TabsList>
               <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
               <TabsTrigger value="repositories">Repositories</TabsTrigger>
+              <TabsTrigger value="methodology">Methodology</TabsTrigger>
             </TabsList>
 
             {/* Dashboard Tab */}
@@ -519,26 +631,56 @@ export default function GitHubStatsPage() {
                   <div className="flex flex-wrap items-center gap-4">
                     <div className="flex items-center gap-2">
                       <Label className="whitespace-nowrap">Time Range</Label>
-                      <Select
-                        value={timeRange === "custom" ? "custom" : timeRange}
-                        onValueChange={handleTimeRangeChange}
-                      >
-                        <SelectTrigger className="w-[140px]">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="0">All Time</SelectItem>
-                          <SelectItem value="7">Last 7 days</SelectItem>
-                          <SelectItem value="30">Last 30 days</SelectItem>
-                          <SelectItem value="90">Last 90 days</SelectItem>
-                          <SelectItem value="custom">Custom...</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <Popover open={rangePickerOpen} onOpenChange={onPopoverOpenChange}>
+                        <PopoverTrigger asChild>
+                          <Button variant="outline" role="combobox" className="justify-between font-normal min-w-[200px]">
+                            <span className="flex items-center">
+                              <CalendarIcon className="mr-2 h-4 w-4 text-muted-foreground" />
+                              {getRangeLabel()}
+                            </span>
+                            <ChevronDown className="ml-2 h-4 w-4 text-muted-foreground" />
+                          </Button>
+                        </PopoverTrigger>
+                        <PopoverContent className="w-auto p-0" align="start">
+                          <Calendar
+                            mode="range"
+                            selected={range}
+                            onSelect={handleRangeSelect}
+                            numberOfMonths={2}
+                            captionLayout="dropdown"
+                            startMonth={new Date(new Date().getFullYear() - 10, 0, 1)}
+                            endMonth={new Date()}
+                            defaultMonth={range?.from ?? new Date()}
+                            disabled={{ after: new Date() }}
+                          />
+                          <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
+                            <span className="px-1 text-xs font-medium text-muted-foreground">Quick:</span>
+                            {([
+                              { value: "0", label: "All Time" },
+                              { value: "month", label: "This Month" },
+                              { value: "year", label: "This Year" },
+                              { value: "7", label: "7d" },
+                              { value: "30", label: "30d" },
+                              { value: "90", label: "90d" },
+                            ] as const).map((p) => (
+                              <Button
+                                key={p.value}
+                                variant={timeRange === p.value ? "secondary" : "outline"}
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => selectPreset(p.value)}
+                              >
+                                {p.label}
+                              </Button>
+                            ))}
+                          </div>
+                        </PopoverContent>
+                      </Popover>
                     </div>
 
-                    <Button onClick={refreshStatistics} disabled={refreshing}>
+                    <Button onClick={refreshStatistics} disabled={refreshing} title="Re-fetch latest data from GitHub (slower than switching ranges)">
                       <RefreshCw className={`mr-2 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
-                      Refresh
+                      Sync from GitHub
                     </Button>
                     <Button onClick={exportData} variant="outline" disabled={!selectedRepo || statistics.length === 0}>
                       <Download className="mr-2 h-4 w-4" />
@@ -571,7 +713,7 @@ export default function GitHubStatsPage() {
               </Card>
 
               {/* Summary Stats */}
-              <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6 xl:grid-cols-9">
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                     <CardTitle className="text-sm font-medium">Commits</CardTitle>
@@ -597,60 +739,20 @@ export default function GitHubStatsPage() {
                   </CardHeader>
                   <CardContent>
                     <div className="text-2xl font-bold">{totalStats.totalReviews}</div>
+                    <div className="text-xs text-muted-foreground">{totalStats.totalValidReviews} valid</div>
                   </CardContent>
                 </Card>
                 <Card>
                   <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Valid Reviews</CardTitle>
-                    <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
+                    <CardTitle className="text-sm font-medium">Code Changes</CardTitle>
+                    <GitCommit className="h-4 w-4 text-muted-foreground" />
                   </CardHeader>
                   <CardContent>
-                    <div className="text-2xl font-bold">{totalStats.totalValidReviews}</div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Approvals</CardTitle>
-                    <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{totalStats.totalApprovals}</div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Merges</CardTitle>
-                    <GitMerge className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{totalStats.totalMerges}</div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium">Issues</CardTitle>
-                    <Users className="h-4 w-4 text-muted-foreground" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold">{totalStats.totalIssues}</div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium text-green-600">Additions</CardTitle>
-                    <GitCommit className="h-4 w-4 text-green-600" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold text-green-600">+{totalStats.totalAdditions.toLocaleString()}</div>
-                  </CardContent>
-                </Card>
-                <Card>
-                  <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                    <CardTitle className="text-sm font-medium text-red-600">Deletions</CardTitle>
-                    <GitCommit className="h-4 w-4 text-red-600" />
-                  </CardHeader>
-                  <CardContent>
-                    <div className="text-2xl font-bold text-red-600">-{totalStats.totalDeletions.toLocaleString()}</div>
+                    <div className="text-2xl font-bold">
+                      <span className="text-green-600">+{totalStats.totalAdditions.toLocaleString()}</span>
+                      <span className="text-muted-foreground mx-1">/</span>
+                      <span className="text-red-600">-{totalStats.totalDeletions.toLocaleString()}</span>
+                    </div>
                   </CardContent>
                 </Card>
               </div>
@@ -672,14 +774,14 @@ export default function GitHubStatsPage() {
                     <div className="flex flex-col items-center justify-center py-16">
                       <Users className="mb-4 h-16 w-16 text-muted-foreground" />
                       <p className="text-center text-muted-foreground">
-                        No statistics available. Click "Refresh" to fetch data from GitHub.
+                        No statistics available. Click Sync from GitHub to fetch data.
                       </p>
                     </div>
                   ) : (
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>User</TableHead>
+                          <TableHead className="sticky left-0 z-10 bg-card">User</TableHead>
                           <TableHead className="text-right">Commits</TableHead>
                           <TableHead className="text-right">PR Open</TableHead>
                           <TableHead className="text-right">PR Merged</TableHead>
@@ -696,7 +798,7 @@ export default function GitHubStatsPage() {
                       <TableBody>
                         {statistics.map((stat) => (
                           <TableRow key={stat.userId}>
-                            <TableCell>
+                            <TableCell className="sticky left-0 z-10 bg-card">
                               <div className="flex items-center gap-3">
                                 <Avatar>
                                   <AvatarImage src={stat.userAvatar || undefined} />
@@ -815,48 +917,102 @@ export default function GitHubStatsPage() {
                 ))}
               </div>
             </TabsContent>
+
+            {/* Methodology Tab */}
+            <TabsContent value="methodology" className="space-y-4">
+              <Card>
+                <CardHeader>
+                  <CardTitle>统计原理</CardTitle>
+                  <CardDescription>
+                    数据来源、API 调用与各指标的筛选/统计口径说明
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="space-y-6 text-sm leading-relaxed">
+                  <section className="space-y-2">
+                    <h3 className="text-base font-semibold">1. 数据来源（GitHub REST API）</h3>
+                    <p className="text-muted-foreground">
+                      点击 <span className="font-medium text-foreground">Sync from GitHub</span> 时，后端通过 GitHub REST API（<code className="rounded bg-muted px-1 py-0.5 text-xs">api.github.com</code>）拉取仓库原始数据并存入本地 SQLite（libsql）库，统计页面再从本地库实时聚合，不直接依赖 GitHub。
+                    </p>
+                    <ul className="ml-4 list-disc space-y-1 text-muted-foreground">
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}</code> — 仓库元信息</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/pulls</code> — PR 列表（按 createdAt 过滤时间范围）</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/pulls/{`{n}`}</code> — PR 详情，取 additions / deletions / <span className="font-medium text-foreground">merged_by</span>（合入人）</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/pulls/{`{n}`}/reviews</code> — Review 记录（state、submittedAt）</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/pulls/{`{n}`}/commits</code> — PR 内的提交（用于判断 review 后是否有修改）</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/commits</code> — 仓库提交记录</li>
+                      <li><code className="rounded bg-muted px-1 py-0.5 text-xs">GET /repos/{`{owner}/{repo}`}/issues</code> — Issue 记录</li>
+                    </ul>
+                  </section>
+
+                  <section className="space-y-2">
+                    <h3 className="text-base font-semibold">2. 时间范围与日期绑定</h3>
+                    <p className="text-muted-foreground">
+                      每个指标绑定到其对应的<span className="font-medium text-foreground">生命周期事件日期</span>，而非统一的 PR 提出日期：
+                    </p>
+                    <ul className="ml-4 list-disc space-y-1 text-muted-foreground">
+                      <li>PR Open → <code className="rounded bg-muted px-1 py-0.5 text-xs">createdAt</code>（提出日）</li>
+                      <li>PR Merged → <code className="rounded bg-muted px-1 py-0.5 text-xs">mergedAt</code>（合入日）</li>
+                      <li>PR Closed → <code className="rounded bg-muted px-1 py-0.5 text-xs">closedAt</code>（关闭日，未合入）</li>
+                      <li>代码量（增/删行） → <code className="rounded bg-muted px-1 py-0.5 text-xs">mergedAt</code>（以实际落地为准）</li>
+                      <li>Reviews → <code className="rounded bg-muted px-1 py-0.5 text-xs">submittedAt</code>（提交 review 日）</li>
+                      <li>Commits → <code className="rounded bg-muted px-1 py-0.5 text-xs">commitDate</code>（提交日）</li>
+                      <li>Issues → <code className="rounded bg-muted px-1 py-0.5 text-xs">createdAt</code>（提出日）</li>
+                    </ul>
+                    <p className="text-muted-foreground">
+                      预设范围：<span className="font-medium text-foreground">All Time</span>（不过滤）、Last 7/30/90 天、<span className="font-medium text-foreground">This Month</span>（本月 1 日至今天）、<span className="font-medium text-foreground">This Year</span>（今年 1 月 1 日至今天）、<span className="font-medium text-foreground">Custom</span>（自定义起止）。
+                    </p>
+                  </section>
+
+                  <section className="space-y-2">
+                    <h3 className="text-base font-semibold">3. 各指标统计口径（按用户聚合）</h3>
+                    <div className="space-y-2">
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Commits</div>
+                        <div className="text-muted-foreground">该用户提交的、<code className="rounded bg-muted px-1 py-0.5 text-xs">commitDate</code> 在时间范围内的 commit 数。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">PR Open / Merged / Closed</div>
+                        <div className="text-muted-foreground">按 <span className="font-medium">PR 作者</span>归属。分别统计周期内提出（createdAt）/ 合入（mergedAt）/ 关闭未合入（closedAt，state=closed）的 PR 数。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Reviews（意见数）</div>
+                        <div className="text-muted-foreground">该用户提交的、state 为 <code className="rounded bg-muted px-1 py-0.5 text-xs">COMMENTED</code> 的 review 数（即实质性的代码评审意见，不含 APPROVED / CHANGES_REQUESTED）。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Valid Reviews（有效意见数）</div>
+                        <div className="text-muted-foreground">上述 COMMENTED 意见中，该 PR 在 review 之后<span className="font-medium">有新提交</span>的（commitDate &gt; submittedAt，按 prNumber 关联）——即意见促成了实际修改。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Approvals（批准数）</div>
+                        <div className="text-muted-foreground">该用户提交的、state 为 <code className="rounded bg-muted px-1 py-0.5 text-xs">APPROVED</code> 的 review 数。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Merges（合入数）</div>
+                        <div className="text-muted-foreground">按 <span className="font-medium">合入人（merger）</span>归属，而非 PR 作者。统计该用户点 merge 合入的、<code className="rounded bg-muted px-1 py-0.5 text-xs">mergedAt</code> 在周期内的 PR 数（取自 PR 详情的 <code className="rounded bg-muted px-1 py-0.5 text-xs">merged_by</code>）。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Issues</div>
+                        <div className="text-muted-foreground">该用户提出的、<code className="rounded bg-muted px-1 py-0.5 text-xs">createdAt</code> 在时间范围内的 issue 数。</div>
+                      </div>
+                      <div className="rounded-md border p-3">
+                        <div className="font-medium">Additions / Deletions（代码量）</div>
+                        <div className="text-muted-foreground">按 <span className="font-medium">PR 作者</span>归属，统计该用户作为作者、在周期内合入（<code className="rounded bg-muted px-1 py-0.5 text-xs">mergedAt</code> 在范围内）的 PR 的增/删行总和，绑定到合入日。仅合入的 PR 才计数（未合入的工作不计入代码量）。</div>
+                      </div>
+                    </div>
+                  </section>
+
+                  <section className="space-y-2">
+                    <h3 className="text-base font-semibold">4. 数据更新</h3>
+                    <p className="text-muted-foreground">
+                      <span className="font-medium text-foreground">Sync from GitHub</span> 会重新从 GitHub 拉取并覆盖本地原始数据（较慢）；切换仓库 / 时间范围 / 自定义日期时则从本地库实时聚合（很快，无需联网）。CSV 导出复用同一套统计口径，文件名包含仓库与日期范围。
+                    </p>
+                  </section>
+                </CardContent>
+              </Card>
+            </TabsContent>
           </Tabs>
         )}
       </main>
-
-      {/* Custom Date Range Dialog */}
-      <Dialog open={showCustomDateDialog} onOpenChange={setShowCustomDateDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Custom Date Range</DialogTitle>
-            <DialogDescription>
-              Select a custom date range for statistics
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            <div>
-              <Label htmlFor="start-date">Start Date</Label>
-              <Input
-                id="start-date"
-                type="date"
-                value={customStartDate}
-                onChange={(e) => setCustomStartDate(e.target.value)}
-              />
-            </div>
-            <div>
-              <Label htmlFor="end-date">End Date</Label>
-              <Input
-                id="end-date"
-                type="date"
-                value={customEndDate}
-                onChange={(e) => setCustomEndDate(e.target.value)}
-              />
-            </div>
-            <Button
-              onClick={applyCustomDateRange}
-              disabled={!customStartDate || !customEndDate}
-              className="w-full"
-            >
-              Apply
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
 
       {/* User Management Dialog */}
       <Dialog open={showUserManager} onOpenChange={setShowUserManager}>
