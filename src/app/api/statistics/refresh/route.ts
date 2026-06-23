@@ -69,7 +69,6 @@ export async function POST(request: NextRequest) {
       // Upsert user
       const user = await userManager.upsertUser(commit.author.login, {
         githubDisplayName: commit.author.name,
-        realName: commit.author.name,
         avatarUrl: commit.author.avatar_url,
       });
 
@@ -94,7 +93,6 @@ export async function POST(request: NextRequest) {
       // Upsert user
       const user = await userManager.upsertUser(pr.user.login, {
         githubDisplayName: pr.user.name,
-        realName: pr.user.name,
         avatarUrl: pr.user.avatar_url,
       });
 
@@ -109,7 +107,6 @@ export async function POST(request: NextRequest) {
         if (prDetails.merged_by && prDetails.merged_by.login) {
           const merger = await userManager.upsertUser(prDetails.merged_by.login, {
             githubDisplayName: prDetails.merged_by.name || null,
-            realName: prDetails.merged_by.name || null,
             avatarUrl: prDetails.merged_by.avatar_url || null,
           });
           mergedByUser = merger;
@@ -146,7 +143,6 @@ export async function POST(request: NextRequest) {
         for (const review of reviews) {
           const reviewUser = await userManager.upsertUser(review.user.login, {
             githubDisplayName: review.user.name,
-            realName: review.user.name,
             avatarUrl: review.user.avatar_url,
           });
 
@@ -171,7 +167,6 @@ export async function POST(request: NextRequest) {
           if (!c.author) continue;
           const cUser = await userManager.upsertUser(c.author.login, {
             githubDisplayName: c.author.name,
-            realName: c.author.name,
             avatarUrl: c.author.avatar_url,
           });
 
@@ -200,7 +195,6 @@ export async function POST(request: NextRequest) {
       // Upsert user
       const user = await userManager.upsertUser(issue.user.login, {
         githubDisplayName: issue.user.name,
-        realName: issue.user.name,
         avatarUrl: issue.user.avatar_url,
       });
 

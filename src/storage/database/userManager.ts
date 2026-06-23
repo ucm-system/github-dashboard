@@ -85,11 +85,17 @@ export class UserManager {
     const existing = await this.getUserByGithubLogin(githubLogin);
 
     if (existing) {
-      // Update existing user
+      // Only update fields that are explicitly provided (not undefined), so that
+      // partial sync data (which omits realName) never clobbers user-edited
+      // values such as realName.
       const validated = updateUserSchema.parse(data);
+      const updates: Record<string, unknown> = { updatedAt: new Date() };
+      for (const [key, value] of Object.entries(validated)) {
+        if (value !== undefined) updates[key] = value;
+      }
       const [user] = await db
         .update(users)
-        .set({ ...validated, updatedAt: new Date() })
+        .set(updates)
         .where(eq(users.id, existing.id))
         .returning();
       return user;
