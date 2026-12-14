@@ -271,6 +271,14 @@ async function ensureLegacyColumns(client: Client): Promise<void> {
   ];
 
   for (const { table, column, ddl } of legacy) {
+    // 全新库还没有这些表（由 v1 迁移创建），此时直接跳过，
+    // 否则 PRAGMA table_info 返回空、会被误判成"缺列"而对不存在的表执行 ALTER。
+    const tableRs = await client.execute({
+      sql: "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      args: [table],
+    });
+    if (tableRs.rows.length === 0) continue;
+
     const info = await client.execute(`PRAGMA table_info(${table})`);
     const exists = info.rows.some((row) => row.name === column);
     if (!exists) {
