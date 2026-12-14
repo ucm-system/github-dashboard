@@ -18,9 +18,9 @@ jobs:
       # 构建期不应触碰真实数据库（runner 上下文在 job 级 env 不可用，这里用工作区内的临时文件）
       DB_PATH: ./.ci.db
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
