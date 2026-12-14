@@ -227,31 +227,34 @@ const V5_STATEMENTS: string[] = [
   )`,
 ];
 
+/**
+ * 把明文存储的仓库 token 改写成密文（幂等）。
+ * 未配置 TOKEN_ENCRYPTION_KEY 时是 no-op。
+ */
+async function encryptPlaintextTokens(client: Client): Promise<void> {
+  const rs = await client.execute("SELECT id, github_token FROM repositories");
+  for (const row of rs.rows) {
+    const token = String(row.github_token ?? "");
+    if (!token || isEncryptedToken(token)) continue;
+    const encrypted = encryptToken(token);
+    if (encrypted === token) continue; // 没有密钥，保持明文
+    await client.execute({
+      sql: "UPDATE repositories SET github_token = ? WHERE id = ?",
+      args: [encrypted, String(row.id)],
+    });
+  }
+}
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "baseline", statements: BASELINE_STATEMENTS },
   { version: 2, name: "metrics-v2", statements: V2_STATEMENTS },
   { version: 3, name: "drop-dead-tables", statements: V3_STATEMENTS },
   { version: 4, name: "flag-known-bots", statements: V4_STATEMENTS },
   { version: 5, name: "http-cache", statements: V5_STATEMENTS },
-  {
-    version: 6,
-    name: "encrypt-existing-tokens",
-    statements: [],
-    // 把历史上明文存储的 token 改写成密文。未配置 TOKEN_ENCRYPTION_KEY 时是 no-op。
-    run: async (client) => {
-      const rs = await client.execute("SELECT id, github_token FROM repositories");
-      for (const row of rs.rows) {
-        const token = String(row.github_token ?? "");
-        if (!token || isEncryptedToken(token)) continue;
-        const encrypted = encryptToken(token);
-        if (encrypted === token) continue; // 没有密钥，保持明文
-        await client.execute({
-          sql: "UPDATE repositories SET github_token = ? WHERE id = ?",
-          args: [encrypted, String(row.id)],
-        });
-      }
-    },
-  },
+  { version: 6, name: "encrypt-existing-tokens", statements: [], run: encryptPlaintextTokens },
+  // v6 只在升级那一刻跑一次：如果当时还没配 TOKEN_ENCRYPTION_KEY，token 会一直是明文。
+  // v7 在每次版本升级时再跑一遍，之后补上密钥就能自动加密。
+  { version: 7, name: "re-encrypt-tokens", statements: [], run: encryptPlaintextTokens },
 ];
 
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
