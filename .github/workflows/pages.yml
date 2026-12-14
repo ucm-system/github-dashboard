@@ -31,7 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # 每次都从空库开始全量同步，产物不依赖历史状态
-      DB_PATH: ${{ runner.temp }}/snapshot.db
+      # （runner 上下文在 job 级 env 不可用，这里用工作区内的临时文件）
+      DB_PATH: ./.snapshot.db
       UCM_READ_TOKEN: ${{ secrets.UCM_READ_TOKEN }}
       SNAPSHOT_OWNER: ModelEngine-Group
       SNAPSHOT_REPO: unified-cache-management
