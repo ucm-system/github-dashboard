@@ -1,104 +1,91 @@
 import { NextRequest, NextResponse } from "next/server";
-import { rawDataManager } from "@/storage/database";
+import { aggregateRepositoryStats } from "@/storage/database/statistics";
+import { USER_METRICS, METRIC_TOTALS_KEY } from "@/lib/metrics/registry";
+import { TimeRangeError } from "@/lib/time-range";
 
+/**
+ * CSV 导出。列直接取自指标注册表，和页面表格、Methodology 是同一份口径。
+ */
 export async function GET(request: NextRequest) {
-  try {
-    const searchParams = request.nextUrl.searchParams;
-    const repositoryId = searchParams.get("repositoryId");
-    const format = searchParams.get("format") || "csv";
-    const days = searchParams.get("days");
-    const startDateStr = searchParams.get("startDate");
-    const endDateStr = searchParams.get("endDate");
+  const searchParams = request.nextUrl.searchParams;
+  const repositoryId = searchParams.get("repositoryId");
+  const format = searchParams.get("format") || "csv";
 
-    if (!repositoryId) {
-      return NextResponse.json(
-        { error: "Repository ID is required", success: false },
-        { status: 400 }
-      );
-    }
-
-    // Parse time range parameters
-    let startDate: Date | undefined;
-    let endDate: Date | undefined;
-
-    if (startDateStr && endDateStr) {
-      startDate = new Date(startDateStr);
-      endDate = new Date(endDateStr);
-    } else if (days) {
-      const dayCount = parseInt(days, 10);
-      if (!isNaN(dayCount)) {
-        endDate = new Date();
-        if (dayCount === 0) {
-          startDate = new Date(0);
-        } else {
-          startDate = new Date(Date.now() - dayCount * 24 * 60 * 60 * 1000);
-        }
-      }
-    }
-
-    const statistics = await rawDataManager.calculateStatistics(
-      repositoryId,
-      { startDate, endDate }
-    );
-
-    if (format === "csv") {
-      // Generate CSV
-      const headers = [
-        "User",
-        "Display Name",
-        "Real Name",
-        "Commits",
-        "PR Open",
-        "PR Merged",
-        "PR Closed",
-        "Reviews",
-        "Valid Reviews",
-        "Approvals",
-        "Merges",
-        "Issues",
-        "Additions",
-        "Deletions",
-      ];
-
-      const rows = statistics.map((stat) => [
-        stat.userName,
-        stat.userRealName || stat.userName || "",
-        stat.userRealName || "",
-        stat.commitCount,
-        stat.prOpenCount,
-        stat.prMergedCount,
-        stat.prClosedCount,
-        stat.reviewCount,
-        stat.validReviewCount,
-        stat.approvalCount,
-        stat.mergeCount,
-        stat.issueCount,
-        stat.additions,
-        stat.deletions,
-      ]);
-
-      // Add UTF-8 BOM for Excel compatibility with Chinese characters
-      const BOM = "\uFEFF";
-      const csvContent = BOM + [headers, ...rows]
-        .map((row) => row.map((cell) => `"${cell}"`).join(","))
-        .join("\n");
-
-      return new NextResponse(csvContent, {
-        headers: {
-          "Content-Type": "text/csv; charset=utf-8",
-          "Content-Disposition": `attachment; filename="statistics-${repositoryId}-${Date.now()}.csv"`,
-        },
-      });
-    }
-
+  if (!repositoryId) {
     return NextResponse.json(
-      { error: "Unsupported format", success: false },
+      { error: "repositoryId 不能为空", success: false },
       { status: 400 }
     );
+  }
+  if (format !== "csv") {
+    return NextResponse.json(
+      { error: "仅支持 csv", success: false },
+      { status: 400 }
+    );
+  }
+
+  const flag = (name: string, fallback: boolean) => {
+    const raw = searchParams.get(name);
+    if (raw === null) return fallback;
+    return raw !== "0" && raw !== "false";
+  };
+
+  try {
+    const stats = await aggregateRepositoryStats(
+      repositoryId,
+      {
+        from: searchParams.get("from") ?? searchParams.get("startDate"),
+        to: searchParams.get("to") ?? searchParams.get("endDate"),
+        days: searchParams.get("days"),
+      },
+      {
+        includeBots: flag("includeBots", false),
+        includeSelfReviews: flag("includeSelfReviews", false),
+        withTrends: false,
+        withPrevious: false,
+      }
+    );
+
+    const columns = USER_METRICS.filter((m) => m.defaultVisible !== false);
+    const headers = ["用户", "姓名", ...columns.map((m) => m.label)];
+
+    const rows = stats.users.map((user) => [
+      user.userName,
+      user.userRealName || "",
+      ...columns.map((m) => (user as unknown as Record<string, number>)[m.id] ?? 0),
+    ]);
+
+    const totalsRow = [
+      "合计",
+      `${stats.totals.users} 人`,
+      ...columns.map((m) => {
+        const totals = stats.totals as unknown as Record<string, number>;
+        return totals[METRIC_TOTALS_KEY[m.id] ?? m.id] ?? 0;
+      }),
+    ];
+
+    const escapeCell = (cell: unknown) => `"${String(cell).replace(/"/g, '""')}"`;
+    // UTF-8 BOM，避免 Excel 打开中文乱码
+    const csv =
+      "\uFEFF" +
+      [headers, ...rows, totalsRow].map((row) => row.map(escapeCell).join(",")).join("\n");
+
+    const rangeSlug =
+      stats.meta.mode === "all" ? "all" : `${stats.meta.from}_${stats.meta.to}`;
+
+    return new NextResponse(csv, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="statistics-${rangeSlug}.csv"`,
+      },
+    });
   } catch (error) {
+    if (error instanceof TimeRangeError) {
+      return NextResponse.json({ error: error.message, success: false }, { status: 400 });
+    }
     console.error("Error exporting statistics:", error);
     return NextResponse.json(
-      { error: "Failed to export statistics", success: false },
+      { error: "导出失败", success: false },
       { status: 500 }
     );
   }

@@ -5,8 +5,10 @@ export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
     const search = searchParams.get("search") || undefined;
+    const limit = Math.min(Number(searchParams.get("limit") ?? 100) || 100, 1000);
+    const skip = Math.max(Number(searchParams.get("skip") ?? 0) || 0, 0);
 
-    const users = await userManager.getUsers({ search });
+    const users = await userManager.getUsers({ search, limit, skip });
 
     return NextResponse.json({ data: users, success: true });
   } catch (error) {

@@ -8,7 +8,9 @@
     "lint": "eslint",
     "start": "next start",
     "ts-check": "tsc -p tsconfig.json",
-    "db:push": "drizzle-kit push"
+    "db:push": "drizzle-kit push",
+    "install:cn": "npm install --registry=https://registry.npmmirror.com",
+    "install:default": "npm install --registry=https://registry.npmjs.org"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.2.2",

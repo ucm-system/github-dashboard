@@ -1,688 +1,428 @@
-import { eq, and, desc, SQL, sql, count } from "drizzle-orm";
-import { getDb } from "./db";
-import {
-  commits,
-  pullRequests,
-  pullRequestReviews,
-  issues,
-  users,
-  insertCommitSchema,
-  insertPullRequestSchema,
-  insertPullRequestReviewSchema,
-  insertIssueSchema,
-} from "./shared/schema";
-import type {
-  Commit,
-  InsertCommit,
-  PullRequest,
-  InsertPullRequest,
-  PullRequestReview,
-  InsertPullRequestReview,
-  Issue,
-  InsertIssue,
-} from "./shared/schema";
+import { getClient } from "./db";
+
+/**
+ * 原始数据批量写入。
+ *
+ * 之前的实现是「每行先 SELECT 再 INSERT/UPDATE」，review 更是「先删后插」，
+ * 既慢又会在中断时丢数据。现在全部改成 `INSERT ... ON CONFLICT DO UPDATE` 批量语句，
+ * 按事务分块提交；review 以 GitHub review id 为唯一键 upsert，不再删除重写。
+ *
+ * 时间列一律是 unix 秒。
+ */
+
+export interface ActorInput {
+  login: string;
+  avatarUrl?: string | null;
+  displayName?: string | null;
+  type?: string | null;
+  githubId?: number | null;
+}
+
+export interface CommitRow {
+  repositoryId: string;
+  userId: string | null;
+  sha: string;
+  message: string | null;
+  authorName: string | null;
+  authorEmail: string | null;
+  commitDate: number;
+  authorDate: number | null;
+  prNumber: number | null;
+  onDefaultBranch: boolean | null;
+  isMerge: boolean | null;
+}
+
+export interface PullRequestRow {
+  repositoryId: string;
+  userId: string | null;
+  prNumber: number;
+  state: "open" | "closed" | "merged";
+  title: string | null;
+  additions: number;
+  deletions: number;
+  changedFiles: number | null;
+  isDraft: boolean | null;
+  createdAt: number;
+  updatedAt: number;
+  mergedAt: number | null;
+  mergedByUserId: string | null;
+  closedAt: number | null;
+  firstHumanReviewAt: number | null;
+}
+
+export interface ReviewRow {
+  repositoryId: string;
+  userId: string | null;
+  prNumber: number;
+  state: string;
+  body: string | null;
+  bodyLength: number | null;
+  submittedAt: number;
+  githubReviewId: number;
+}
+
+export interface IssueRow {
+  repositoryId: string;
+  userId: string | null;
+  issueNumber: number;
+  state: string;
+  title: string | null;
+  createdAt: number;
+  updatedAt: number | null;
+  closedAt: number | null;
+}
+
+export interface ReviewCommentRow {
+  repositoryId: string;
+  prNumber: number;
+  userId: string | null;
+  githubCommentId: number;
+  createdAt: number;
+  bodyLength: number | null;
+}
+
+export interface IssueCommentRow {
+  repositoryId: string;
+  issueNumber: number;
+  userId: string | null;
+  githubCommentId: number;
+  createdAt: number;
+  isPrComment: boolean;
+  bodyLength: number | null;
+}
+
+interface Statement {
+  sql: string;
+  args: (string | number | null)[];
+}
+
+const CHUNK_SIZE = 200;
+
+async function runBatch(statements: Statement[]): Promise<void> {
+  if (statements.length === 0) return;
+  const client = await getClient();
+  for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
+    await client.batch(statements.slice(i, i + CHUNK_SIZE), "write");
+  }
+}
+
+const bool = (value: boolean | null | undefined): number | null =>
+  value === null || value === undefined ? null : value ? 1 : 0;
 
 export class RawDataManager {
-  // ===== Commit Operations =====
-  async upsertCommit(data: InsertCommit): Promise<Commit> {
-    const db = await getDb();
-    const validated = insertCommitSchema.parse(data);
+  /**
+   * 批量 upsert 用户，返回 login -> userId。
+   * real_name 是人工维护的字段，这里永远不覆盖。
+   */
+  async upsertUsers(actors: ActorInput[]): Promise<Map<string, string>> {
+    const unique = new Map<string, ActorInput>();
+    for (const actor of actors) {
+      if (actor.login && !unique.has(actor.login)) unique.set(actor.login, actor);
+    }
 
-    // Check if commit already exists
-    const existing = await db
-      .select()
-      .from(commits)
-      .where(
-        and(
-          eq(commits.repositoryId, validated.repositoryId),
-          eq(commits.sha, validated.sha)
-        )
-      )
-      .limit(1);
+    const result = new Map<string, string>();
+    if (unique.size === 0) return result;
 
-    if (existing.length > 0) {
-      // If this commit was fetched via a PR (prNumber provided) and the stored
-      // record is missing the prNumber, backfill it so we can link reviews to
-      // subsequent modifications on the same PR.
-      if (validated.prNumber != null && existing[0].prNumber !== validated.prNumber) {
-        const [updated] = await db
-          .update(commits)
-          .set({ prNumber: validated.prNumber })
-          .where(eq(commits.id, existing[0].id))
-          .returning();
-        return updated;
+    const statements: Statement[] = [...unique.values()].map((actor) => ({
+      sql: `INSERT INTO users (
+              id, github_login, github_display_name, avatar_url, github_id, type, is_bot, created_at, updated_at
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, strftime('%s','now'), strftime('%s','now')
+            )
+            ON CONFLICT(github_login) DO UPDATE SET
+              github_display_name = COALESCE(excluded.github_display_name, users.github_display_name),
+              avatar_url = COALESCE(excluded.avatar_url, users.avatar_url),
+              github_id = COALESCE(excluded.github_id, users.github_id),
+              type = COALESCE(excluded.type, users.type),
+              is_bot = CASE WHEN excluded.type IS NOT NULL THEN excluded.is_bot ELSE users.is_bot END,
+              updated_at = strftime('%s','now')
+            RETURNING id, github_login`,
+      args: [
+        actor.login,
+        actor.displayName ?? null,
+        actor.avatarUrl ?? null,
+        actor.githubId ?? null,
+        actor.type ?? null,
+        actor.type ? (actor.type === "Bot" ? 1 : 0) : 0,
+      ],
+    }));
+
+    const client = await getClient();
+    for (let i = 0; i < statements.length; i += CHUNK_SIZE) {
+      const rs = await client.batch(statements.slice(i, i + CHUNK_SIZE), "write");
+      for (const set of rs) {
+        for (const row of set.rows) {
+          result.set(String(row.github_login), String(row.id));
+        }
       }
-      return existing[0];
     }
 
-    const [commit] = await db.insert(commits).values(validated).returning();
-    return commit;
+    return result;
   }
 
-  async upsertCommits(dataList: InsertCommit[]): Promise<Commit[]> {
-    const db = await getDb();
-    const results: Commit[] = [];
+  async upsertCommits(rows: CommitRow[]): Promise<number> {
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO commits (
+              id, repository_id, user_id, sha, message, author_name, author_email,
+              commit_date, pr_number, on_default_branch, is_merge, author_date, created_at
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now')
+            )
+            ON CONFLICT(repository_id, sha) DO UPDATE SET
+              user_id = COALESCE(excluded.user_id, commits.user_id),
+              message = COALESCE(excluded.message, commits.message),
+              author_name = COALESCE(excluded.author_name, commits.author_name),
+              author_email = COALESCE(excluded.author_email, commits.author_email),
+              pr_number = COALESCE(commits.pr_number, excluded.pr_number),
+              on_default_branch = COALESCE(excluded.on_default_branch, commits.on_default_branch),
+              is_merge = COALESCE(excluded.is_merge, commits.is_merge),
+              author_date = COALESCE(excluded.author_date, commits.author_date)`,
+      args: [
+        row.repositoryId,
+        row.userId,
+        row.sha,
+        row.message,
+        row.authorName,
+        row.authorEmail,
+        row.commitDate,
+        row.prNumber,
+        bool(row.onDefaultBranch),
+        bool(row.isMerge),
+        row.authorDate,
+      ],
+    }));
 
-    for (const data of dataList) {
-      const result = await this.upsertCommit(data);
-      results.push(result);
-    }
-
-    return results;
+    await runBatch(statements);
+    return rows.length;
   }
-
-  async getCommitsByRepository(
-    repositoryId: string,
-    options: { startDate?: Date; endDate?: Date } = {}
-  ): Promise<Commit[]> {
-    const { startDate, endDate } = options;
-    const db = await getDb();
-
-    const conditions: SQL[] = [];
-    conditions.push(eq(commits.repositoryId, repositoryId));
-
-    if (startDate) {
-      conditions.push(
-        sql`${commits.commitDate} >= ${startDate}`
-      );
-    }
-    if (endDate) {
-      conditions.push(
-        sql`${commits.commitDate} <= ${endDate}`
-      );
-    }
-
-    return db
-      .select()
-      .from(commits)
-      .where(conditions.length > 1 ? and(...conditions) : eq(commits.repositoryId, repositoryId))
-      .orderBy(desc(commits.commitDate));
-  }
-
-  async deleteCommitsByRepository(repositoryId: string): Promise<number> {
-    const db = await getDb();
-    const deleted = await db
-      .delete(commits)
-      .where(eq(commits.repositoryId, repositoryId))
-      .returning();
-    return deleted.length;
-  }
-
-  // ===== Pull Request Operations =====
-  async upsertPullRequest(data: InsertPullRequest): Promise<PullRequest> {
-    const db = await getDb();
-    const validated = insertPullRequestSchema.parse(data);
-
-    // Check if PR already exists
-    const existing = await db
-      .select()
-      .from(pullRequests)
-      .where(
-        and(
-          eq(pullRequests.repositoryId, validated.repositoryId),
-          eq(pullRequests.prNumber, validated.prNumber)
-        )
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      // Update existing PR
-      const [updated] = await db
-        .update(pullRequests)
-        .set({
-          state: validated.state,
-          title: validated.title,
-          additions: validated.additions,
-          deletions: validated.deletions,
-          mergedAt: validated.mergedAt,
-          mergedByUserId: validated.mergedByUserId,
-          closedAt: validated.closedAt,
-        })
-        .where(eq(pullRequests.id, existing[0].id))
-        .returning();
-      return updated;
-    }
-
-    const [pr] = await db.insert(pullRequests).values(validated).returning();
-    return pr;
-  }
-
-  async upsertPullRequests(dataList: InsertPullRequest[]): Promise<PullRequest[]> {
-    const db = await getDb();
-    const results: PullRequest[] = [];
-
-    for (const data of dataList) {
-      const result = await this.upsertPullRequest(data);
-      results.push(result);
-    }
-
-    return results;
-  }
-
-  async getPullRequestsByRepository(
-    repositoryId: string,
-    options: { startDate?: Date; endDate?: Date } = {}
-  ): Promise<PullRequest[]> {
-    const { startDate, endDate } = options;
-    const db = await getDb();
-
-    const conditions: SQL[] = [];
-    conditions.push(eq(pullRequests.repositoryId, repositoryId));
-
-    if (startDate) {
-      conditions.push(
-        sql`${pullRequests.createdAt} >= ${startDate}`
-      );
-    }
-    if (endDate) {
-      conditions.push(
-        sql`${pullRequests.createdAt} <= ${endDate}`
-      );
-    }
-
-    return db
-      .select()
-      .from(pullRequests)
-      .where(conditions.length > 1 ? and(...conditions) : eq(pullRequests.repositoryId, repositoryId))
-      .orderBy(desc(pullRequests.createdAt));
-  }
-
-  async deletePullRequestsByRepository(repositoryId: string): Promise<number> {
-    const db = await getDb();
-    const deleted = await db
-      .delete(pullRequests)
-      .where(eq(pullRequests.repositoryId, repositoryId))
-      .returning();
-    return deleted.length;
-  }
-
-  // ===== Pull Request Review Operations =====
-  async createPullRequestReview(data: InsertPullRequestReview): Promise<PullRequestReview> {
-    const db = await getDb();
-    const validated = insertPullRequestReviewSchema.parse(data);
-    const [review] = await db.insert(pullRequestReviews).values(validated).returning();
-    return review;
-  }
-
-  async createPullRequestReviews(dataList: InsertPullRequestReview[]): Promise<PullRequestReview[]> {
-    const db = await getDb();
-    const results: PullRequestReview[] = [];
-
-    for (const data of dataList) {
-      const result = await this.createPullRequestReview(data);
-      results.push(result);
-    }
-
-    return results;
-  }
-
-  async getPullRequestReviewsByRepository(
-    repositoryId: string,
-    options: { startDate?: Date; endDate?: Date } = {}
-  ): Promise<PullRequestReview[]> {
-    const { startDate, endDate } = options;
-    const db = await getDb();
-
-    const conditions: SQL[] = [];
-    conditions.push(eq(pullRequestReviews.repositoryId, repositoryId));
-
-    if (startDate) {
-      conditions.push(
-        sql`${pullRequestReviews.submittedAt} >= ${startDate}`
-      );
-    }
-    if (endDate) {
-      conditions.push(
-        sql`${pullRequestReviews.submittedAt} <= ${endDate}`
-      );
-    }
-
-    return db
-      .select()
-      .from(pullRequestReviews)
-      .where(conditions.length > 1 ? and(...conditions) : eq(pullRequestReviews.repositoryId, repositoryId))
-      .orderBy(desc(pullRequestReviews.submittedAt));
-  }
-
-  async deletePullRequestReviewsByRepository(repositoryId: string): Promise<number> {
-    const db = await getDb();
-    const deleted = await db
-      .delete(pullRequestReviews)
-      .where(eq(pullRequestReviews.repositoryId, repositoryId))
-      .returning();
-    return deleted.length;
-  }
-
-  async deleteReviewsByPR(repositoryId: string, prNumber: number): Promise<number> {
-    const db = await getDb();
-    const deleted = await db
-      .delete(pullRequestReviews)
-      .where(
-        and(
-          eq(pullRequestReviews.repositoryId, repositoryId),
-          eq(pullRequestReviews.prNumber, prNumber)
-        )
-      )
-      .returning();
-    return deleted.length;
-  }
-
-  // ===== Issue Operations =====
-  async upsertIssue(data: InsertIssue): Promise<Issue> {
-    const db = await getDb();
-    const validated = insertIssueSchema.parse(data);
-
-    // Check if issue already exists
-    const existing = await db
-      .select()
-      .from(issues)
-      .where(
-        and(
-          eq(issues.repositoryId, validated.repositoryId),
-          eq(issues.issueNumber, validated.issueNumber)
-        )
-      )
-      .limit(1);
-
-    if (existing.length > 0) {
-      // Update existing issue
-      const [updated] = await db
-        .update(issues)
-        .set({
-          state: validated.state,
-          title: validated.title,
-          closedAt: validated.closedAt,
-        })
-        .where(eq(issues.id, existing[0].id))
-        .returning();
-      return updated;
-    }
-
-    const [issue] = await db.insert(issues).values(validated).returning();
-    return issue;
-  }
-
-  async upsertIssues(dataList: InsertIssue[]): Promise<Issue[]> {
-    const db = await getDb();
-    const results: Issue[] = [];
-
-    for (const data of dataList) {
-      const result = await this.upsertIssue(data);
-      results.push(result);
-    }
-
-    return results;
-  }
-
-  async getIssuesByRepository(
-    repositoryId: string,
-    options: { startDate?: Date; endDate?: Date } = {}
-  ): Promise<Issue[]> {
-    const { startDate, endDate } = options;
-    const db = await getDb();
-
-    const conditions: SQL[] = [];
-    conditions.push(eq(issues.repositoryId, repositoryId));
-
-    if (startDate) {
-      conditions.push(
-        sql`${issues.createdAt} >= ${startDate}`
-      );
-    }
-    if (endDate) {
-      conditions.push(
-        sql`${issues.createdAt} <= ${endDate}`
-      );
-    }
-
-    return db
-      .select()
-      .from(issues)
-      .where(conditions.length > 1 ? and(...conditions) : eq(issues.repositoryId, repositoryId))
-      .orderBy(desc(issues.createdAt));
-  }
-
-  async deleteIssuesByRepository(repositoryId: string): Promise<number> {
-    const db = await getDb();
-    const deleted = await db
-      .delete(issues)
-      .where(eq(issues.repositoryId, repositoryId))
-      .returning();
-    return deleted.length;
-  }
-
-  // ===== Aggregation Queries =====
 
   /**
-   * Calculate statistics for a repository within a date range
-   * This aggregates data from commits, pull_requests, reviews, and issues tables
+   * merged_by_user_id 用 COALESCE：详情请求失败或数据不完整时，
+   * 不会用 null 把已经记录过的合入者冲掉。
    */
-  async calculateStatistics(
-    repositoryId: string,
-    options: { startDate?: Date; endDate?: Date } = {}
-  ): Promise<Array<{
-    userId: string;
-    userName: string;
-    userAvatar: string | null;
-    userRealName: string | null;
-    commitCount: number;
-    prOpenCount: number;
-    prMergedCount: number;
-    prClosedCount: number;
-    reviewCount: number;
-    validReviewCount: number;
-    approvalCount: number;
-    mergeCount: number;
-    issueCount: number;
-    additions: number;
-    deletions: number;
-  }>> {
-    const { startDate, endDate } = options;
-    const db = await getDb();
-
-    // Get all users who have any activity in this repository (commits, PRs, reviews, or issues)
-    const commitUsers = await db
-      .selectDistinct({
-        userId: users.id,
-        userName: users.githubLogin,
-        userAvatar: users.avatarUrl,
-        userRealName: users.realName,
-      })
-      .from(users)
-      .innerJoin(commits, eq(commits.userId, users.id))
-      .where(eq(commits.repositoryId, repositoryId));
-
-    const prUsers = await db
-      .selectDistinct({
-        userId: users.id,
-        userName: users.githubLogin,
-        userAvatar: users.avatarUrl,
-        userRealName: users.realName,
-      })
-      .from(users)
-      .innerJoin(pullRequests, eq(pullRequests.userId, users.id))
-      .where(eq(pullRequests.repositoryId, repositoryId));
-
-    const reviewUsers = await db
-      .selectDistinct({
-        userId: users.id,
-        userName: users.githubLogin,
-        userAvatar: users.avatarUrl,
-        userRealName: users.realName,
-      })
-      .from(users)
-      .innerJoin(pullRequestReviews, eq(pullRequestReviews.userId, users.id))
-      .where(eq(pullRequestReviews.repositoryId, repositoryId));
-
-    const issueUsers = await db
-      .selectDistinct({
-        userId: users.id,
-        userName: users.githubLogin,
-        userAvatar: users.avatarUrl,
-        userRealName: users.realName,
-      })
-      .from(users)
-      .innerJoin(issues, eq(issues.userId, users.id))
-      .where(eq(issues.repositoryId, repositoryId));
-
-    // Merge all users and deduplicate
-    const userMap = new Map<string, typeof commitUsers[0]>();
-    [...commitUsers, ...prUsers, ...reviewUsers, ...issueUsers].forEach(user => {
-      userMap.set(user.userId, user);
-    });
-    const activeUsersResult = Array.from(userMap.values());
-
-    // Convert dates to unix timestamps once (shared across all users)
-    const startTimestamp = startDate ? Math.floor(startDate.getTime() / 1000) : null;
-    const endTimestamp = endDate ? Math.floor(endDate.getTime() / 1000) : null;
-
-    // Pre-fetch data shared across all users for review-related metrics:
-    //  - merges grouped by merger (to count PRs each user merged as committer)
-    //  - commit dates grouped by PR number (to detect modifications after a review)
-    const mergedByConditions: SQL[] = [
-      eq(pullRequests.repositoryId, repositoryId),
-      eq(pullRequests.state, "merged"),
-      sql`${pullRequests.mergedByUserId} IS NOT NULL`,
-    ];
-    if (startTimestamp) {
-      mergedByConditions.push(
-        sql`${pullRequests.mergedAt} >= ${startTimestamp}`
-      );
-    }
-    if (endTimestamp) {
-      mergedByConditions.push(
-        sql`${pullRequests.mergedAt} <= ${endTimestamp}`
-      );
-    }
-    const mergedByRows = await db
-      .select({ mergedByUserId: pullRequests.mergedByUserId })
-      .from(pullRequests)
-      .where(and(...mergedByConditions));
-    const mergeCountByUser = new Map<string, number>();
-    for (const row of mergedByRows) {
-      if (!row.mergedByUserId) continue;
-      mergeCountByUser.set(
-        row.mergedByUserId,
-        (mergeCountByUser.get(row.mergedByUserId) ?? 0) + 1
-      );
-    }
-
-    const prCommitRows = await db
-      .select({
-        prNumber: commits.prNumber,
-        commitDate: commits.commitDate,
-      })
-      .from(commits)
-      .where(
-        and(
-          eq(commits.repositoryId, repositoryId),
-          sql`${commits.prNumber} IS NOT NULL`
-        )
-      );
-    const prCommitDatesByNumber = new Map<number, Date[]>();
-    for (const row of prCommitRows) {
-      if (row.prNumber == null) continue;
-      const dates = prCommitDatesByNumber.get(row.prNumber) ?? [];
-      dates.push(row.commitDate);
-      prCommitDatesByNumber.set(row.prNumber, dates);
-    }
-
-    const stats = await Promise.all(
-      activeUsersResult.map(async (user) => {
-
-        // Count commits
-        const commitConditions: SQL[] = [
-          eq(commits.repositoryId, repositoryId),
-          eq(commits.userId, user.userId),
-        ];
-        if (startTimestamp) {
-          commitConditions.push(
-            sql`${commits.commitDate} >= ${startTimestamp}`
-          );
-        }
-        if (endTimestamp) {
-          commitConditions.push(
-            sql`${commits.commitDate} <= ${endTimestamp}`
-          );
-        }
-        const commitCountResult = await db
-          .select({ count: count() })
-          .from(commits)
-          .where(and(...commitConditions));
-        const commitCount = commitCountResult[0]?.count || 0;
-
-        // Pull request metrics are each attributed to the lifecycle event that
-        // actually happened in the selected period, rather than the PR's creation
-        // date. In particular, code volume (additions/deletions) is bound to the
-        // merge date — the moment the code actually landed — so a PR opened outside
-        // the period but merged inside it is counted, and a PR opened inside the
-        // period but not yet merged is not.
-        const userPrs = await db
-          .select({
-            state: pullRequests.state,
-            additions: pullRequests.additions,
-            deletions: pullRequests.deletions,
-            createdAt: pullRequests.createdAt,
-            mergedAt: pullRequests.mergedAt,
-            closedAt: pullRequests.closedAt,
-          })
-          .from(pullRequests)
-          .where(
-            and(
-              eq(pullRequests.repositoryId, repositoryId),
-              eq(pullRequests.userId, user.userId)
+  async upsertPullRequests(rows: PullRequestRow[]): Promise<number> {
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO pull_requests (
+              id, repository_id, user_id, pr_number, state, title, additions, deletions,
+              created_at, merged_at, merged_by_user_id, closed_at, updated_at,
+              changed_files, is_draft, first_human_review_at
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )
-          );
+            ON CONFLICT(repository_id, pr_number) DO UPDATE SET
+              user_id = COALESCE(excluded.user_id, pull_requests.user_id),
+              state = excluded.state,
+              title = COALESCE(excluded.title, pull_requests.title),
+              additions = excluded.additions,
+              deletions = excluded.deletions,
+              merged_at = COALESCE(excluded.merged_at, pull_requests.merged_at),
+              merged_by_user_id = COALESCE(excluded.merged_by_user_id, pull_requests.merged_by_user_id),
+              closed_at = excluded.closed_at,
+              updated_at = excluded.updated_at,
+              changed_files = COALESCE(excluded.changed_files, pull_requests.changed_files),
+              is_draft = COALESCE(excluded.is_draft, pull_requests.is_draft),
+              first_human_review_at = COALESCE(excluded.first_human_review_at, pull_requests.first_human_review_at)`,
+      args: [
+        row.repositoryId,
+        row.userId,
+        row.prNumber,
+        row.state,
+        row.title,
+        row.additions,
+        row.deletions,
+        row.createdAt,
+        row.mergedAt,
+        row.mergedByUserId,
+        row.closedAt,
+        row.updatedAt,
+        row.changedFiles,
+        bool(row.isDraft),
+        row.firstHumanReviewAt,
+      ],
+    }));
 
-        const eventInRange = (date: Date | null): boolean => {
-          if (!date) return false;
-          const ts = Math.floor(date.getTime() / 1000);
-          if (startTimestamp !== null && ts < startTimestamp) return false;
-          if (endTimestamp !== null && ts > endTimestamp) return false;
-          return true;
-        };
-
-        const prOpenCount = userPrs.filter(
-          (pr) => pr.state === "open" && eventInRange(pr.createdAt)
-        ).length;
-        const prMergedCount = userPrs.filter(
-          (pr) => pr.state === "merged" && eventInRange(pr.mergedAt)
-        ).length;
-        const prClosedCount = userPrs.filter(
-          (pr) => pr.state === "closed" && eventInRange(pr.closedAt)
-        ).length;
-        // Only count additions/deletions from PRs merged within the period.
-        const mergedInPeriod = userPrs.filter(
-          (pr) => pr.state === "merged" && eventInRange(pr.mergedAt)
-        );
-        const additions = mergedInPeriod.reduce(
-          (sum, pr) => sum + (pr.additions || 0),
-          0
-        );
-        const deletions = mergedInPeriod.reduce(
-          (sum, pr) => sum + (pr.deletions || 0),
-          0
-        );
-
-        // Count reviews - fetch all review states for this user so we can derive
-        // review opinions, valid opinions, approvals, and merges attributed to the reviewer.
-        const reviewConditions: SQL[] = [
-          eq(pullRequestReviews.repositoryId, repositoryId),
-          eq(pullRequestReviews.userId, user.userId),
-        ];
-        if (startTimestamp) {
-          reviewConditions.push(
-            sql`${pullRequestReviews.submittedAt} >= ${startTimestamp}`
-          );
-        }
-        if (endTimestamp) {
-          reviewConditions.push(
-            sql`${pullRequestReviews.submittedAt} <= ${endTimestamp}`
-          );
-        }
-        const userReviews = await db
-          .select({
-            state: pullRequestReviews.state,
-            prNumber: pullRequestReviews.prNumber,
-            submittedAt: pullRequestReviews.submittedAt,
-          })
-          .from(pullRequestReviews)
-          .where(and(...reviewConditions));
-
-        // reviewCount: code-review opinions (COMMENTED state only, as before).
-        const reviewCount = userReviews.filter((r) => r.state === "COMMENTED").length;
-
-        // validReviewCount: opinions that led to modifications on the same PR,
-        // i.e. a COMMENTED review followed by at least one commit on that PR.
-        const validReviewCount = userReviews.filter((r) => {
-          if (r.state !== "COMMENTED") return false;
-          const commitDates = prCommitDatesByNumber.get(r.prNumber);
-          return !!commitDates?.some((d) => d > r.submittedAt);
-        }).length;
-
-        // approvalCount: approvals this user submitted as committer/reviewer.
-        const approvalCount = userReviews.filter((r) => r.state === "APPROVED").length;
-
-        // mergeCount: PRs this user merged as committer (clicked merge) within the period.
-        const mergeCount = mergeCountByUser.get(user.userId) ?? 0;
-
-        // Count issues
-        const issueConditions: SQL[] = [
-          eq(issues.repositoryId, repositoryId),
-          eq(issues.userId, user.userId),
-        ];
-        if (startTimestamp) {
-          issueConditions.push(
-            sql`${issues.createdAt} >= ${startTimestamp}`
-          );
-        }
-        if (endTimestamp) {
-          issueConditions.push(
-            sql`${issues.createdAt} <= ${endTimestamp}`
-          );
-        }
-        const issueCountResult = await db
-          .select({ count: count() })
-          .from(issues)
-          .where(and(...issueConditions));
-        const issueCount = issueCountResult[0]?.count || 0;
-
-        return {
-          userId: user.userId,
-          userName: user.userName,
-          userAvatar: user.userAvatar,
-          userRealName: user.userRealName,
-          commitCount,
-          prOpenCount,
-          prMergedCount,
-          prClosedCount,
-          reviewCount,
-          validReviewCount,
-          approvalCount,
-          mergeCount,
-          issueCount,
-          additions,
-          deletions,
-        };
-      })
-    );
-
-    // Filter out users with zero activity in the date range
-    return stats.filter(
-      (stat) =>
-        stat.commitCount > 0 ||
-        stat.prOpenCount > 0 ||
-        stat.prMergedCount > 0 ||
-        stat.prClosedCount > 0 ||
-        stat.reviewCount > 0 ||
-        stat.validReviewCount > 0 ||
-        stat.approvalCount > 0 ||
-        stat.mergeCount > 0 ||
-        stat.issueCount > 0 ||
-        stat.additions > 0 ||
-        stat.deletions > 0
-    );
+    await runBatch(statements);
+    return rows.length;
   }
 
-  // ===== Cleanup Operations =====
+  /**
+   * review 按 (repository_id, github_review_id) upsert。
+   * 迁移前写入的旧行没有 github_review_id，会在这次同步里被清掉，
+   * 否则同一个 review 会出现两条记录。
+   */
+  async upsertReviews(rows: ReviewRow[]): Promise<number> {
+    const prKeys = new Map<string, { repositoryId: string; prNumber: number }>();
+    for (const row of rows) {
+      prKeys.set(`${row.repositoryId}:${row.prNumber}`, {
+        repositoryId: row.repositoryId,
+        prNumber: row.prNumber,
+      });
+    }
+
+    const cleanup: Statement[] = [...prKeys.values()].map(({ repositoryId, prNumber }) => ({
+      sql: `DELETE FROM pull_request_reviews
+            WHERE repository_id = ? AND pr_number = ? AND github_review_id IS NULL`,
+      args: [repositoryId, prNumber],
+    }));
+
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO pull_request_reviews (
+              id, repository_id, user_id, pr_number, state, body, submitted_at,
+              github_review_id, body_length
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            ON CONFLICT(repository_id, github_review_id) DO UPDATE SET
+              user_id = COALESCE(excluded.user_id, pull_request_reviews.user_id),
+              pr_number = excluded.pr_number,
+              state = excluded.state,
+              body = excluded.body,
+              body_length = excluded.body_length,
+              submitted_at = excluded.submitted_at`,
+      args: [
+        row.repositoryId,
+        row.userId,
+        row.prNumber,
+        row.state,
+        row.body,
+        row.submittedAt,
+        row.githubReviewId,
+        row.bodyLength,
+      ],
+    }));
+
+    await runBatch([...cleanup, ...statements]);
+    return rows.length;
+  }
+
+  async upsertIssues(rows: IssueRow[]): Promise<number> {
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO issues (
+              id, repository_id, user_id, issue_number, state, title,
+              created_at, closed_at, updated_at
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?, ?
+            )
+            ON CONFLICT(repository_id, issue_number) DO UPDATE SET
+              user_id = COALESCE(excluded.user_id, issues.user_id),
+              state = excluded.state,
+              title = COALESCE(excluded.title, issues.title),
+              closed_at = excluded.closed_at,
+              updated_at = COALESCE(excluded.updated_at, issues.updated_at)`,
+      args: [
+        row.repositoryId,
+        row.userId,
+        row.issueNumber,
+        row.state,
+        row.title,
+        row.createdAt,
+        row.closedAt,
+        row.updatedAt,
+      ],
+    }));
+
+    await runBatch(statements);
+    return rows.length;
+  }
+
+  async upsertReviewComments(rows: ReviewCommentRow[]): Promise<number> {
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO review_comments (
+              id, repository_id, pr_number, user_id, github_comment_id, created_at, body_length
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?
+            )
+            ON CONFLICT(repository_id, github_comment_id) DO UPDATE SET
+              pr_number = excluded.pr_number,
+              user_id = COALESCE(excluded.user_id, review_comments.user_id),
+              created_at = excluded.created_at,
+              body_length = excluded.body_length`,
+      args: [
+        row.repositoryId,
+        row.prNumber,
+        row.userId,
+        row.githubCommentId,
+        row.createdAt,
+        row.bodyLength,
+      ],
+    }));
+
+    await runBatch(statements);
+    return rows.length;
+  }
+
+  async upsertIssueComments(rows: IssueCommentRow[]): Promise<number> {
+    const statements: Statement[] = rows.map((row) => ({
+      sql: `INSERT INTO issue_comments (
+              id, repository_id, issue_number, user_id, github_comment_id,
+              created_at, is_pr_comment, body_length
+            ) VALUES (
+              lower(hex(randomblob(16))), ?, ?, ?, ?, ?, ?, ?
+            )
+            ON CONFLICT(repository_id, github_comment_id) DO UPDATE SET
+              issue_number = excluded.issue_number,
+              user_id = COALESCE(excluded.user_id, issue_comments.user_id),
+              created_at = excluded.created_at,
+              is_pr_comment = excluded.is_pr_comment,
+              body_length = excluded.body_length`,
+      args: [
+        row.repositoryId,
+        row.issueNumber,
+        row.userId,
+        row.githubCommentId,
+        row.createdAt,
+        row.isPrComment ? 1 : 0,
+        row.bodyLength,
+      ],
+    }));
+
+    await runBatch(statements);
+    return rows.length;
+  }
+
+  /** 该仓库已有的 PR 号（用于判断 issue comment 是否其实是 PR 评论）。 */
+  async getPullRequestNumbers(repositoryId: string): Promise<Set<number>> {
+    const client = await getClient();
+    const rs = await client.execute({
+      sql: "SELECT pr_number FROM pull_requests WHERE repository_id = ?",
+      args: [repositoryId],
+    });
+    return new Set(rs.rows.map((row) => Number(row.pr_number)));
+  }
+
   async deleteAllRawDataByRepository(repositoryId: string): Promise<{
     commits: number;
     pullRequests: number;
     pullRequestReviews: number;
     issues: number;
+    reviewComments: number;
+    issueComments: number;
   }> {
-    const results = await Promise.all([
-      this.deleteCommitsByRepository(repositoryId),
-      this.deletePullRequestsByRepository(repositoryId),
-      this.deletePullRequestReviewsByRepository(repositoryId),
-      this.deleteIssuesByRepository(repositoryId),
-    ]);
+    const client = await getClient();
+    const tables = [
+      "commits",
+      "pull_requests",
+      "pull_request_reviews",
+      "issues",
+      "review_comments",
+      "issue_comments",
+    ];
+    const counts: number[] = [];
+    for (const table of tables) {
+      const rs = await client.execute({
+        sql: `DELETE FROM ${table} WHERE repository_id = ?`,
+        args: [repositoryId],
+      });
+      counts.push(rs.rowsAffected);
+    }
 
     return {
-      commits: results[0],
-      pullRequests: results[1],
-      pullRequestReviews: results[2],
-      issues: results[3],
+      commits: counts[0],
+      pullRequests: counts[1],
+      pullRequestReviews: counts[2],
+      issues: counts[3],
+      reviewComments: counts[4],
+      issueComments: counts[5],
     };
   }
 }

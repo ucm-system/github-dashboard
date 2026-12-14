@@ -1,5 +1,6 @@
-import { eq, desc, SQL } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { getDb } from "./db";
+import { encryptToken } from "@/lib/crypto";
 import {
   repositories,
   insertRepositorySchema,
@@ -11,9 +12,10 @@ export class RepositoryManager {
   async createRepository(data: InsertRepository): Promise<Repository> {
     const db = await getDb();
     const validated = insertRepositorySchema.parse(data);
+    // token 落库前加密（未配置密钥时保持明文，见 src/lib/crypto.ts）
     const [repository] = await db
       .insert(repositories)
-      .values(validated)
+      .values({ ...validated, githubToken: encryptToken(validated.githubToken) })
       .returning();
     return repository;
   }
@@ -66,9 +68,13 @@ export class RepositoryManager {
   ): Promise<Repository | null> {
     const db = await getDb();
     const validated = updateRepositorySchema.parse(data);
+    const updates = { ...validated, updatedAt: new Date() };
+    if (validated.githubToken) {
+      updates.githubToken = encryptToken(validated.githubToken);
+    }
     const [repository] = await db
       .update(repositories)
-      .set({ ...validated, updatedAt: new Date() })
+      .set(updates)
       .where(eq(repositories.id, id))
       .returning();
     return repository || null;

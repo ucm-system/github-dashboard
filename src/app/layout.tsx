@@ -1,13 +1,14 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/components/theme-provider';
+import { Toaster } from '@/components/ui/sonner';
 
 export const metadata: Metadata = {
   title: {
-    default: 'GitHub Statistics',
-    template: '%s | GitHub Statistics',
+    default: 'GitHub 贡献看板',
+    template: '%s | GitHub 贡献看板',
   },
-  description: 'Track and visualize GitHub repository contributions, commits, pull requests, reviews, and issues.',
+  description: '统计并可视化 GitHub 仓库的提交、Pull Request、评审与 Issue 活动量。',
   keywords: [
     'GitHub',
     'Statistics',
@@ -30,8 +31,8 @@ export const metadata: Metadata = {
     ],
   },
   openGraph: {
-    title: 'GitHub Statistics - Track Repository Contributions',
-    description: 'Track and visualize GitHub repository contributions, commits, pull requests, reviews, and issues.',
+    title: 'GitHub 贡献看板',
+    description: '统计并可视化 GitHub 仓库的提交、Pull Request、评审与 Issue 活动量。',
     type: 'website',
   },
   robots: {
@@ -55,6 +56,7 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           {children}
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

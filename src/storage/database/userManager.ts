@@ -1,4 +1,4 @@
-import { eq, like, desc, SQL, and, or } from "drizzle-orm";
+import { eq, like, desc, or } from "drizzle-orm";
 import { getDb } from "./db";
 import {
   users,

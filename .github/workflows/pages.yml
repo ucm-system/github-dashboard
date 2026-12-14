@@ -1,0 +1,76 @@
+name: Pages snapshot
+
+# 静态快照看板：用 secret 里的只读 token 拉数据 → 生成 site/data.json → 部署到 GitHub Pages。
+# token 只存在于 Actions secret，不会进入产物；数据是构建时的快照（每 6 小时刷新）。
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/**"
+      - "src/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 生成快照
+    runs-on: ubuntu-latest
+    env:
+      # 每次都从空库开始全量同步，产物不依赖历史状态
+      DB_PATH: ${{ runner.temp }}/snapshot.db
+      UCM_READ_TOKEN: ${{ secrets.UCM_READ_TOKEN }}
+      SNAPSHOT_OWNER: ModelEngine-Group
+      SNAPSHOT_REPO: unified-cache-management
+      SNAPSHOT_RANGE: "0"
+      SNAPSHOT_OUT: site
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 同步并生成快照
+        run: node --import ./scripts/register-alias.mjs scripts/build-snapshot.mjs
+
+      - name: 确认产物里没有 token
+        run: |
+          if grep -q "$UCM_READ_TOKEN" site/data.json; then
+            echo "data.json 中出现了 token，中止部署" >&2
+            exit 1
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    name: 部署到 Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -12,8 +12,8 @@ data:
   DB_PATH: "/app/data/github-dashboard.db"
   TZ: "Asia/Shanghai"
   NODE_ENV: "production"
-  # Sync configuration
-  SYNC_DAYS: "30"  # Days to sync (0 for full sync)
+  # 统计区间按该时区归一化（默认 Asia/Shanghai）
+  DASHBOARD_TZ: "Asia/Shanghai"
   # Proxy configuration (uncomment and customize if needed)
   # HTTP_PROXY: "http://proxy.example.com:8080"
   # HTTPS_PROXY: "http://proxy.example.com:8080"
@@ -37,6 +37,14 @@ stringData:
   #     --namespace=github-dashboard \
   #     --from-literal=DEFAULT_GITHUB_TOKEN=ghp_xxx
   DEFAULT_GITHUB_TOKEN: ""
+  # 仓库 token 的加密密钥（64 位 hex）。生成：openssl rand -hex 32
+  # 未配置时 token 以明文存储，并打印一次告警。
+  TOKEN_ENCRYPTION_KEY: ""
+  # 可选鉴权：配置后页面与 API 需要 Basic 认证，CronJob 需要带 Bearer token。
+  # 全部留空表示不启用鉴权（保持现有行为）。
+  DASHBOARD_AUTH_USER: ""
+  DASHBOARD_AUTH_PASSWORD: ""
+  DASHBOARD_API_TOKEN: ""
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -87,7 +95,7 @@ spec:
             cpu: "1000m"
         livenessProbe:
           httpGet:
-            path: /api/repositories
+            path: /api/health
             port: 3000
           initialDelaySeconds: 30
           periodSeconds: 30
@@ -95,7 +103,7 @@ spec:
           failureThreshold: 3
         readinessProbe:
           httpGet:
-            path: /api/repositories
+            path: /api/health
             port: 3000
           initialDelaySeconds: 10
           periodSeconds: 10
@@ -175,14 +183,19 @@ spec:
             - /bin/sh
             - -c
             - |
+              # 增量同步：按 updated_at 游标推进，不再需要 days 窗口。
+              # 接口立即返回 jobId，任务在服务端后台执行，所以 --max-time 只需要覆盖请求本身。
               curl -X POST http://github-dashboard/api/sync \
                 -H "Content-Type: application/json" \
-                -d '{"days": 30}' \
+                -H "Authorization: Bearer ${DASHBOARD_API_TOKEN}" \
+                -d '{"mode":"incremental"}' \
                 -s \
                 -f \
                 --connect-timeout 30 \
-                --max-time 3600
+                --max-time 120
             envFrom:
             - configMapRef:
                 name: github-dashboard-config
+            - secretRef:
+                name: github-dashboard-secrets
           restartPolicy: OnFailure
