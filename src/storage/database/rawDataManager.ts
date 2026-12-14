@@ -174,7 +174,12 @@ export class RawDataManager {
               author_name = COALESCE(excluded.author_name, commits.author_name),
               author_email = COALESCE(excluded.author_email, commits.author_email),
               pr_number = COALESCE(commits.pr_number, excluded.pr_number),
-              on_default_branch = COALESCE(excluded.on_default_branch, commits.on_default_branch),
+              -- 同一个 SHA 可能既出现在默认分支又出现在某个 PR 的分支里（merge / rebase 合并），
+              -- 只要任一来源说它在默认分支上，就保留这个标记，不能被 PR 来源的 0 覆盖。
+              on_default_branch = CASE
+                WHEN commits.on_default_branch = 1 OR excluded.on_default_branch = 1 THEN 1
+                ELSE COALESCE(commits.on_default_branch, excluded.on_default_branch)
+              END,
               is_merge = COALESCE(excluded.is_merge, commits.is_merge),
               author_date = COALESCE(excluded.author_date, commits.author_date)`,
       args: [

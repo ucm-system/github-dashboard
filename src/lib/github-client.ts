@@ -79,6 +79,26 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** 从 Link 响应头里取 rel="next" 的地址。 */
+function parseNextLink(link: string | null): string | null {
+  if (!link) return null;
+  for (const part of link.split(",")) {
+    if (part.includes('rel="next"')) {
+      const match = part.match(/<([^>]+)>/);
+      return match ? match[1] : null;
+    }
+  }
+  return null;
+}
+
+/** 304 响应没带 Link 时的兜底：当前页 +1。 */
+function nextPageUrl(url: URL): string {
+  const next = new URL(url.toString());
+  const page = Number(next.searchParams.get("page") ?? "1");
+  next.searchParams.set("page", String(page + 1));
+  return next.toString();
+}
+
 export interface RestOptions {
   params?: Record<string, string | number | boolean | undefined | null>;
   /** 是否使用 ETag 条件请求（只对幂等的列表 GET 有意义） */
@@ -207,6 +227,19 @@ export class GitHubClient {
 
   /** 单页 REST GET。cache=true 时使用 ETag 条件请求。 */
   async rest<T>(path: string, options: RestOptions = {}): Promise<T> {
+    const { data } = await this.restPage<T>(path, options);
+    return data;
+  }
+
+  /**
+   * 单页 REST GET，同时返回 Link 头里的下一页地址。
+   * 翻页必须以 Link 为准：GitHub 并不保证每页都返回满 per_page 条，
+   * 按"页大小不足就停"会漏数据。
+   */
+  private async restPage<T>(
+    path: string,
+    options: RestOptions = {}
+  ): Promise<{ data: T; next: string | null }> {
     const url = new URL(path.startsWith("http") ? path : `${API_BASE}${path}`);
     for (const [key, value] of Object.entries(options.params ?? {})) {
       if (value !== undefined && value !== null && value !== "") {
@@ -229,6 +262,11 @@ export class GitHubClient {
       headers: etag ? { "If-None-Match": etag } : undefined,
     });
 
+    const nextFromLink = parseNextLink(res.headers.get("link"));
+    // 304 响应可能不带 Link，这时退回"当前页 +1"，避免提前结束。
+    const next =
+      nextFromLink ?? (res.status === 304 ? nextPageUrl(url) : null);
+
     if (res.status === 304) {
       this.notModifiedCount += 1;
       const client = await getClient();
@@ -237,7 +275,7 @@ export class GitHubClient {
         args: [urlStr],
       });
       const body = rs.rows[0]?.body as string | undefined;
-      return (body ? JSON.parse(body) : []) as T;
+      return { data: (body ? JSON.parse(body) : []) as T, next };
     }
 
     const data = (await res.json()) as T;
@@ -257,31 +295,30 @@ export class GitHubClient {
       }
     }
 
-    return data;
+    return { data, next };
   }
 
-  /** 跟随分页拉全量。rest() 不暴露响应头，这里按"满页即可能还有下一页"翻页，
-   *  最后一页恰好满页时只会多发一次（会被 ETag 命中或返回空）请求。 */
+  /**
+   * 跟随 Link: rel="next" 拉全量。
+   *
+   * 之前按"页大小不足就停"翻页，GitHub 并不保证每页都返回满 per_page 条，
+   * commits / issues / 评论都会被截断；现在以 Link 头为准。
+   */
   async restAllPages<T>(path: string, options: RestOptions = {}): Promise<T[]> {
     const items: T[] = [];
     let nextPath: string | null = path;
     let params = options.params;
 
     while (nextPath) {
-      const page = await this.rest<T[]>(nextPath, {
+      const page: { data: T[]; next: string | null } = await this.restPage<T[]>(nextPath, {
         params,
         cache: options.cache,
       });
-      items.push(...page);
 
-      if (page.length === 0) break;
-      const perPage = Number(options.params?.per_page ?? 100);
-      if (page.length < perPage) break;
+      if (Array.isArray(page.data)) items.push(...page.data);
 
-      const url: URL = new URL(nextPath.startsWith("http") ? nextPath : `${API_BASE}${nextPath}`);
-      const pageNum = Number(url.searchParams.get("page") ?? "1");
-      url.searchParams.set("page", String(pageNum + 1));
-      nextPath = url.pathname + url.search;
+      // next 是 GitHub 给出的完整 URL，已经带好查询参数
+      nextPath = page.next;
       params = undefined;
     }
 

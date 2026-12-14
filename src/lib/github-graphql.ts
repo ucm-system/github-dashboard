@@ -68,6 +68,24 @@ interface PageInfo {
   endCursor: string | null;
 }
 
+// Actor 是接口，databaseId 只存在于具体类型上，必须用 inline fragment 取。
+const ACTOR_FIELDS = `
+  login
+  avatarUrl
+  __typename
+  ... on User { databaseId }
+  ... on Bot { databaseId }
+  ... on Organization { databaseId }
+`;
+
+// commit.author.user 是具体的 User 类型，可以直接取 databaseId。
+const USER_FIELDS = `
+  login
+  avatarUrl
+  __typename
+  databaseId
+`;
+
 const PR_FIELDS = `
   id
   number
@@ -81,8 +99,8 @@ const PR_FIELDS = `
   deletions
   changedFiles
   isDraft
-  author { login avatarUrl __typename databaseId }
-  mergedBy { login avatarUrl __typename databaseId }
+  author { ${ACTOR_FIELDS} }
+  mergedBy { ${ACTOR_FIELDS} }
   reviews(first: 100) {
     totalCount
     pageInfo { hasNextPage endCursor }
@@ -91,7 +109,7 @@ const PR_FIELDS = `
       state
       submittedAt
       body
-      author { login avatarUrl __typename databaseId }
+      author { ${ACTOR_FIELDS} }
     }
   }
   commits(first: 100) {
@@ -106,7 +124,7 @@ const PR_FIELDS = `
           name
           email
           date
-          user { login avatarUrl __typename databaseId }
+          user { ${USER_FIELDS} }
         }
         parents { totalCount }
       }
@@ -137,7 +155,7 @@ query PullRequestReviews($id: ID!, $cursor: String) {
           state
           submittedAt
           body
-          author { login avatarUrl __typename databaseId }
+          author { ${ACTOR_FIELDS} }
         }
       }
     }
@@ -161,7 +179,7 @@ query PullRequestCommits($id: ID!, $cursor: String) {
               name
               email
               date
-              user { login avatarUrl __typename databaseId }
+              user { ${USER_FIELDS} }
             }
             parents { totalCount }
           }
