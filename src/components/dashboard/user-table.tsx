@@ -23,7 +23,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Search } from "lucide-react";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { ArrowDown, ArrowUp, ArrowUpDown, Columns3, Search, Users } from "lucide-react";
 import { formatNumber } from "@/lib/format";
 import { METRIC_TOTALS_KEY, USER_METRICS } from "@/lib/metrics/registry";
 import type { Totals, UserStatistics } from "@/types/dashboard";
@@ -177,12 +185,24 @@ export function UserTable({
             ))}
           </div>
         ) : sorted.length === 0 ? (
-          <div className="py-16 text-center text-sm text-muted-foreground">
-            {emptyReason === "no-sync" && "还没有同步过数据，请先点击「同步」。"}
-            {emptyReason === "no-activity" && "该区间内没有活动，可换一个时间范围。"}
-            {emptyReason === "filtered" && "没有匹配的用户，请调整搜索词或筛选条件。"}
-            {emptyReason === "none" && "暂无数据"}
-          </div>
+          <Empty className="border-0 py-12">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Users />
+              </EmptyMedia>
+              <EmptyTitle>
+                {emptyReason === "no-sync" && "还没有同步过数据"}
+                {emptyReason === "no-activity" && "该区间内没有活动"}
+                {emptyReason === "filtered" && "没有匹配的用户"}
+                {emptyReason === "none" && "暂无数据"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {emptyReason === "no-sync" && "到「仓库」页点击同步后再回来看板。"}
+                {emptyReason === "no-activity" && "换一个时间范围试试。"}
+                {emptyReason === "filtered" && "调整搜索词或筛选条件。"}
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <>
             {/* 桌面端表格 */}
@@ -194,16 +214,34 @@ export function UserTable({
                     <TableHead className="sticky left-0 z-10 w-10 bg-card">#</TableHead>
                     <TableHead className="sticky left-10 z-10 bg-card">用户</TableHead>
                     {columns.map((column) => (
-                      <TableHead key={column.id} className="text-right">
-                        <button
-                          type="button"
-                          className="inline-flex items-center whitespace-nowrap hover:text-foreground"
-                          onClick={() => onSortChange(column.id)}
-                          title={column.formula}
-                        >
-                          {column.label}
-                          {renderSortIcon(column.id)}
-                        </button>
+                      <TableHead
+                        key={column.id}
+                        className="text-right"
+                        aria-sort={
+                          sort === column.id ? (dir === "asc" ? "ascending" : "descending") : "none"
+                        }
+                      >
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <button
+                              type="button"
+                              className="inline-flex items-center whitespace-nowrap hover:text-foreground"
+                              onClick={() => onSortChange(column.id)}
+                            >
+                              {column.label}
+                              {renderSortIcon(column.id)}
+                            </button>
+                          </TooltipTrigger>
+                          <TooltipContent className="max-w-xs text-xs">
+                            <p className="font-medium">{column.formula}</p>
+                            <p className="mt-1 text-muted-foreground">归属：{column.attribution}</p>
+                            {column.excludes.length > 0 && (
+                              <p className="mt-1 text-muted-foreground">
+                                排除：{column.excludes.join("；")}
+                              </p>
+                            )}
+                          </TooltipContent>
+                        </Tooltip>
                       </TableHead>
                     ))}
                   </TableRow>

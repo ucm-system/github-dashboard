@@ -10,8 +10,11 @@ import {
 } from "@/components/ui/sheet";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ExternalLink, GitCommit, GitMerge, GitPullRequest, MessageSquare } from "lucide-react";
 import { formatDate, formatNumber } from "@/lib/format";
 import type { UserActivity, UserStatistics } from "@/types/dashboard";
@@ -61,8 +64,15 @@ function ItemLink({ href, children }: { href: string; children: React.ReactNode 
   );
 }
 
-function Empty({ text }: { text: string }) {
-  return <p className="py-10 text-center text-sm text-muted-foreground">{text}</p>;
+function EmptyState({ text }: { text: string }) {
+  return (
+    <Empty className="border-0 py-10">
+      <EmptyHeader>
+        <EmptyTitle className="text-sm font-normal text-muted-foreground">{text}</EmptyTitle>
+        <EmptyDescription className="sr-only">该分类在当前区间没有记录</EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
 }
 
 export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: UserDrawerProps) {
@@ -129,39 +139,41 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
             {stats.map((stat) => {
               const Icon = stat.icon;
               return (
-                <div key={stat.label} className="rounded-lg border bg-muted/40 px-3 py-2">
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    {stat.label}
-                  </div>
-                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
-                    {formatNumber(stat.value)}
-                  </div>
-                </div>
+                <Card key={stat.label} className="gap-0 py-2 shadow-none">
+                  <CardContent className="px-3">
+                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      {stat.label}
+                    </div>
+                    <div className="mt-0.5 text-lg font-semibold tabular-nums">
+                      {formatNumber(stat.value)}
+                    </div>
+                  </CardContent>
+                </Card>
               );
             })}
           </div>
         </SheetHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          {loading ? (
-            <div className="space-y-3 p-5">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-16 w-full" />
-              ))}
-            </div>
-          ) : activity ? (
-            <Tabs value={tab} onValueChange={setTab} className="flex h-full flex-col">
-              <TabsList className="sticky top-0 z-10 mx-5 mt-4 grid w-auto grid-cols-4">
-                <TabsTrigger value="prs">PR {activity.pullRequests.length}</TabsTrigger>
-                <TabsTrigger value="reviews">评审 {activity.reviews.length}</TabsTrigger>
-                <TabsTrigger value="merges">合入 {activity.merges.length}</TabsTrigger>
-                <TabsTrigger value="commits">提交 {activity.commits.length}</TabsTrigger>
-              </TabsList>
+        {loading ? (
+          <div className="space-y-3 p-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-16 w-full" />
+            ))}
+          </div>
+        ) : activity ? (
+          <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col">
+            <TabsList className="mx-5 mt-4 grid w-auto grid-cols-4">
+              <TabsTrigger value="prs">PR {activity.pullRequests.length}</TabsTrigger>
+              <TabsTrigger value="reviews">评审 {activity.reviews.length}</TabsTrigger>
+              <TabsTrigger value="merges">合入 {activity.merges.length}</TabsTrigger>
+              <TabsTrigger value="commits">提交 {activity.commits.length}</TabsTrigger>
+            </TabsList>
 
+            <ScrollArea className="min-h-0 flex-1">
               <TabsContent value="prs" className="mt-0 divide-y px-5 pb-6">
                 {activity.pullRequests.length === 0 ? (
-                  <Empty text="该区间没有 PR" />
+                  <EmptyState text="该区间没有 PR" />
                 ) : (
                   activity.pullRequests.map((pr) => (
                     <div key={pr.number} className="py-3">
@@ -184,7 +196,7 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
 
               <TabsContent value="reviews" className="mt-0 divide-y px-5 pb-6">
                 {activity.reviews.length === 0 ? (
-                  <Empty text="该区间没有评审" />
+                  <EmptyState text="该区间没有评审" />
                 ) : (
                   activity.reviews.map((review, i) => (
                     <div key={`${review.prNumber}-${i}`} className="py-3">
@@ -204,7 +216,7 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
 
               <TabsContent value="merges" className="mt-0 divide-y px-5 pb-6">
                 {activity.merges.length === 0 ? (
-                  <Empty text="该区间没有执行合入" />
+                  <EmptyState text="该区间没有执行合入" />
                 ) : (
                   activity.merges.map((merge) => (
                     <div key={merge.number} className="py-3">
@@ -221,7 +233,7 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
 
               <TabsContent value="commits" className="mt-0 divide-y px-5 pb-6">
                 {activity.commits.length === 0 ? (
-                  <Empty text="该区间没有提交" />
+                  <EmptyState text="该区间没有提交" />
                 ) : (
                   activity.commits.map((commit) => (
                     <div key={commit.sha} className="py-3">
@@ -235,11 +247,11 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
                   ))
                 )}
               </TabsContent>
-            </Tabs>
-          ) : (
-            <Empty text="没有取到明细数据" />
-          )}
-        </div>
+            </ScrollArea>
+          </Tabs>
+        ) : (
+          <EmptyState text="没有取到明细数据" />
+        )}
       </SheetContent>
     </Sheet>
   );

@@ -1,6 +1,7 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   GitCommit,
@@ -15,6 +16,16 @@ import { delta, formatNumber } from "@/lib/format";
 import { METRIC_BY_ID } from "@/lib/metrics/registry";
 import type { FlowMetrics, Totals } from "@/types/dashboard";
 
+interface KpiCard {
+  key: string;
+  title: string;
+  value: string;
+  sub?: string;
+  current?: number;
+  prev?: number;
+  icon: typeof GitCommit;
+}
+
 interface KpiCardsProps {
   totals: Totals;
   previous: Totals | null;
@@ -26,32 +37,33 @@ function DeltaBadge({ current, previous }: { current: number; previous: number |
   if (!d) return null;
   const Icon = d.direction === "up" ? TrendingUp : d.direction === "down" ? TrendingDown : Minus;
   return (
-    <span
-      className={`inline-flex items-center gap-1 text-xs ${
+    <Badge
+      variant="outline"
+      className={`gap-1 px-1.5 py-0 text-xs ${
         d.direction === "up"
-          ? "text-positive"
+          ? "border-positive/40 text-positive"
           : d.direction === "down"
-            ? "text-negative"
+            ? "border-negative/40 text-negative"
             : "text-muted-foreground"
       }`}
       title="与上一个等长区间相比"
     >
       <Icon className="h-3 w-3" aria-hidden="true" />
       {d.text}
-    </span>
+    </Badge>
   );
 }
 
 export function KpiCards({ totals, previous, flow }: KpiCardsProps) {
   const coverage = flow.reviewCoverage === null ? null : Math.round(flow.reviewCoverage * 100);
 
-  const cards = [
+  const cards: KpiCard[] = [
     {
       key: "commitCount",
       title: "Commits",
       value: formatNumber(totals.commits),
-      prev: previous?.commits,
       current: totals.commits,
+      prev: previous?.commits,
       icon: GitCommit,
     },
     {
@@ -59,8 +71,8 @@ export function KpiCards({ totals, previous, flow }: KpiCardsProps) {
       title: "PR 提出",
       value: formatNumber(totals.prOpened),
       sub: `合入 ${totals.prMerged} · 关闭 ${totals.prClosed}`,
-      prev: previous?.prOpened,
       current: totals.prOpened,
+      prev: previous?.prOpened,
       icon: GitPullRequest,
     },
     {
@@ -68,8 +80,8 @@ export function KpiCards({ totals, previous, flow }: KpiCardsProps) {
       title: "评审意见",
       value: formatNumber(totals.reviews),
       sub: `批准 ${totals.approvals} · 行内评论 ${totals.inlineComments}`,
-      prev: previous?.reviews,
       current: totals.reviews,
+      prev: previous?.reviews,
       icon: MessageSquare,
     },
     {
@@ -125,18 +137,6 @@ export function KpiCards({ totals, previous, flow }: KpiCardsProps) {
           </Card>
         );
       })}
-
-      <Card className="sm:col-span-2 lg:col-span-4">
-        <CardContent className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3 text-sm">
-          <span className="font-medium">代码变更（区间内合入的 PR）</span>
-          <span className="text-positive">+{formatNumber(totals.additions)}</span>
-          <span className="text-negative">-{formatNumber(totals.deletions)}</span>
-          <span className="text-muted-foreground">
-            变更量含生成文件，仅供参考，不建议作为绩效主指标
-          </span>
-          <span className="ml-auto text-muted-foreground">{totals.users} 位贡献者</span>
-        </CardContent>
-      </Card>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -10,6 +10,8 @@ import {
   RANGE_PRESETS,
   parseYmd,
   rangeLabel,
+  thisMonthRange,
+  thisYearRange,
   toYmd,
   type RangePreset,
 } from "@/lib/time-range-client";
@@ -21,33 +23,44 @@ interface TimeRangePickerProps {
   onChange: (next: { preset?: RangePreset; from?: string; to?: string }) => void;
 }
 
+/** 把当前选择（预设或自定义）换算成日历上的区间，快捷按钮与日历因此保持联动。 */
+function rangeFromSelection(preset: RangePreset, from: string, to: string): DateRange | undefined {
+  if (preset === "custom") {
+    const start = parseYmd(from);
+    const end = parseYmd(to);
+    return start && end ? { from: start, to: end } : undefined;
+  }
+  if (preset === "month" || preset === "year") {
+    const r = preset === "month" ? thisMonthRange() : thisYearRange();
+    return { from: parseYmd(r.from), to: parseYmd(r.to) };
+  }
+  const days = Number(preset);
+  if (!Number.isFinite(days) || days <= 0) return undefined; // 全部时间：不选中任何区间
+  const end = new Date();
+  const start = new Date();
+  start.setDate(start.getDate() - days);
+  return { from: start, to: end };
+}
+
 export function TimeRangePicker({ preset, from, to, onChange }: TimeRangePickerProps) {
   const [open, setOpen] = useState(false);
-  const [range, setRange] = useState<DateRange | undefined>(() => {
-    const f = parseYmd(from);
-    const t = parseYmd(to);
-    return f && t ? { from: f, to: t } : undefined;
-  });
+  const selected = useMemo(() => rangeFromSelection(preset, from, to), [preset, from, to]);
+  // 草稿：用户正在日历上拖选的区间；外部选择变化时重置为它
+  const [draft, setDraft] = useState<DateRange | undefined>(selected);
+
+  useEffect(() => {
+    setDraft(selected);
+  }, [selected]);
 
   const handleSelect = (next: DateRange | undefined) => {
-    setRange(next);
+    setDraft(next);
     if (next?.from && next?.to) {
       onChange({ preset: "custom", from: toYmd(next.from), to: toYmd(next.to) });
     }
   };
 
-  const handleOpenChange = (next: boolean) => {
-    setOpen(next);
-    if (next && (!range?.from || !range?.to)) {
-      const end = new Date();
-      const start = new Date();
-      start.setDate(start.getDate() - 30);
-      setRange({ from: start, to: end });
-    }
-  };
-
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
@@ -61,16 +74,18 @@ export function TimeRangePicker({ preset, from, to, onChange }: TimeRangePickerP
           <ChevronDown className="ml-2 h-4 w-4 shrink-0 text-muted-foreground" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-auto max-w-[95vw] p-0" align="start">
+      <PopoverContent className="w-auto max-w-[96vw] overflow-x-auto p-0" align="start">
         <Calendar
+          // 选择变化时重新挂载，保证两个日历定位到所选区间所在的月份（快捷按钮与日历联动）
+          key={`${preset}-${from}-${to}`}
           mode="range"
-          selected={range}
+          selected={draft}
           onSelect={handleSelect}
-          numberOfMonths={1}
+          numberOfMonths={2}
           captionLayout="dropdown"
           startMonth={new Date(new Date().getFullYear() - 10, 0, 1)}
           endMonth={new Date()}
-          defaultMonth={range?.from ?? new Date()}
+          defaultMonth={draft?.from ?? new Date()}
           disabled={{ after: new Date() }}
         />
         <div className="flex flex-wrap items-center gap-1.5 border-t p-2">
