@@ -33,8 +33,6 @@ docker-compose*
 # Kubernetes
 k8s
 
-# Scripts (仅 CI 使用，不进镜像)
-scripts
 
 # Documentation
 *.md
@@ -52,5 +50,3 @@ __tests__
 Thumbs.db
 *.log
 *.tmp
-# Pages 静态站点（由 CI 部署，不进镜像）
-site
