@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -105,12 +105,7 @@ export function UserTable({
     <Card>
       <CardHeader className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <CardTitle>贡献者明细</CardTitle>
-            <CardDescription>
-              共 {users.length} 人 · 点击表头排序 · 点击行查看明细
-            </CardDescription>
-          </div>
+          <CardTitle>贡献者明细</CardTitle>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">

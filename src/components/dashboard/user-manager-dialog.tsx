@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -12,14 +11,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyTitle,
-} from "@/components/ui/empty";
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { toast } from "sonner";
 import { Check, Pencil, X } from "lucide-react";
 
@@ -91,108 +91,134 @@ export function UserManagerDialog({ open, onOpenChange, onSaved }: UserManagerDi
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
-        <DialogHeader className="space-y-1 border-b p-5">
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex max-h-[85vh] w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+      >
+        <DialogHeader className="border-b px-4 py-3">
           <DialogTitle>用户姓名</DialogTitle>
-          <DialogDescription>
-            把 GitHub 账号关联到真实姓名，只影响展示；同步不会覆盖这里填写的姓名
-          </DialogDescription>
         </DialogHeader>
 
-        <div className="border-b px-5 py-3">
+        <div className="border-b px-4 py-2">
           <Input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="搜索账号或姓名"
             aria-label="搜索用户"
+            className="h-8"
           />
         </div>
 
-        <ScrollArea className="min-h-0 flex-1">
-          <div className="divide-y px-5 pb-4">
-            {loading ? (
-              <div className="space-y-3 py-4">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <Skeleton key={i} className="h-10 w-full" />
-                ))}
-              </div>
-            ) : visible.length === 0 ? (
-              <Empty className="border-0 py-10">
-                <EmptyHeader>
-                  <EmptyTitle>没有匹配的用户</EmptyTitle>
-                  <EmptyDescription>换个关键词试试</EmptyDescription>
-                </EmptyHeader>
-              </Empty>
-            ) : (
-              visible.map((user) => {
-                const editing = editingId === user.id;
-                return (
-                  <div key={user.id} className="flex items-center gap-3 py-2.5">
-                    <Avatar className="h-8 w-8 shrink-0">
-                      <AvatarImage src={user.avatarUrl ?? undefined} alt="" />
-                      <AvatarFallback>{user.githubLogin.charAt(0).toUpperCase()}</AvatarFallback>
-                    </Avatar>
+        {/* 用普通滚动容器：ScrollArea 在 flex 容器里拿不到确定高度，会出现无法滚动的情况 */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>用户</TableHead>
+                  <TableHead>姓名</TableHead>
+                  <TableHead className="w-24 text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visible.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={3} className="h-24 text-center text-muted-foreground">
+                      没有匹配的用户
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  visible.map((user) => {
+                    const editing = editingId === user.id;
+                    return (
+                      <TableRow key={user.id}>
+                        <TableCell className="py-1.5">
+                          <div className="flex items-center gap-2">
+                            <Avatar className="h-6 w-6">
+                              <AvatarImage src={user.avatarUrl ?? undefined} alt="" />
+                              <AvatarFallback className="text-xs">
+                                {user.githubLogin.charAt(0).toUpperCase()}
+                              </AvatarFallback>
+                            </Avatar>
+                            <span className="truncate font-medium">{user.githubLogin}</span>
+                            {user.isBot && (
+                              <Badge variant="secondary" className="text-xs">
+                                bot
+                              </Badge>
+                            )}
+                          </div>
+                        </TableCell>
 
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate font-medium">{user.githubLogin}</span>
-                        {user.isBot && (
-                          <Badge variant="secondary" className="text-xs">
-                            bot
-                          </Badge>
-                        )}
-                      </div>
-                      {!editing && (
-                        <p className="truncate text-sm text-muted-foreground">
-                          {user.realName || "未填写姓名"}
-                        </p>
-                      )}
-                    </div>
+                        <TableCell className="py-1.5">
+                          {editing ? (
+                            <Input
+                              value={realName}
+                              onChange={(e) => setRealName(e.target.value)}
+                              placeholder="输入姓名"
+                              className="h-8"
+                              autoFocus
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") void save(user.id);
+                                if (e.key === "Escape") setEditingId(null);
+                              }}
+                            />
+                          ) : (
+                            <span className="text-sm text-muted-foreground">
+                              {user.realName || "—"}
+                            </span>
+                          )}
+                        </TableCell>
 
-                    {editing ? (
-                      <>
-                        <Input
-                          value={realName}
-                          onChange={(e) => setRealName(e.target.value)}
-                          placeholder="输入姓名"
-                          className="w-40 sm:w-56"
-                          autoFocus
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") void save(user.id);
-                            if (e.key === "Escape") setEditingId(null);
-                          }}
-                        />
-                        <Button size="icon" variant="default" onClick={() => save(user.id)} aria-label="保存">
-                          <Check className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          onClick={() => setEditingId(null)}
-                          aria-label="取消"
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </>
-                    ) : (
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        aria-label={`编辑 ${user.githubLogin} 的姓名`}
-                        onClick={() => {
-                          setEditingId(user.id);
-                          setRealName(user.realName ?? "");
-                        }}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </ScrollArea>
+                        <TableCell className="py-1.5 text-right">
+                          {editing ? (
+                            <div className="inline-flex gap-1">
+                              <Button
+                                size="icon"
+                                className="h-7 w-7"
+                                onClick={() => save(user.id)}
+                                aria-label="保存"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="h-7 w-7"
+                                onClick={() => setEditingId(null)}
+                                aria-label="取消"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7"
+                              aria-label={`编辑 ${user.githubLogin} 的姓名`}
+                              onClick={() => {
+                                setEditingId(user.id);
+                                setRealName(user.realName ?? "");
+                              }}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          )}
+        </div>
       </DialogContent>
     </Dialog>
   );

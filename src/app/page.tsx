@@ -5,14 +5,12 @@ import dynamic from "next/dynamic";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Download, GitBranch } from "lucide-react";
 
 import { AppHeader } from "@/components/dashboard/app-header";
 import { TimeRangePicker } from "@/components/dashboard/time-range-picker";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
-import { ContributionHeatmap } from "@/components/dashboard/contribution-heatmap";
 import { UserTable } from "@/components/dashboard/user-table";
 import { UserDrawer } from "@/components/dashboard/user-drawer";
 import { RepositoryGrid } from "@/components/dashboard/repository-grid";
@@ -186,33 +184,6 @@ function Dashboard() {
               <TrendChart trends={data.trends} bucket={data.meta.bucket} />
             )}
 
-            {data?.trends && data.meta.bucket === "day" && (
-              <ContributionHeatmap trends={data.trends} metric="commits" />
-            )}
-
-            {data && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>数据质量：</span>
-                {!params.bots && data.quality.botsHidden > 0 && (
-                  <Badge variant="outline">已隐藏 {data.quality.botsHidden} 个 bot 账号</Badge>
-                )}
-                {!params.self && data.quality.selfReviewsHidden > 0 && (
-                  <Badge variant="outline">已隐藏 {data.quality.selfReviewsHidden} 条自评</Badge>
-                )}
-                {data.quality.unlinkedCommits > 0 && (
-                  <Badge variant="outline">
-                    {data.quality.unlinkedCommits} 个未关联作者的 commit
-                  </Badge>
-                )}
-                {data.quality.missingMergedBy > 0 && (
-                  <Badge variant="outline">{data.quality.missingMergedBy} 个 PR 缺少合入人</Badge>
-                )}
-                {data.quality.botsHidden === 0 &&
-                  data.quality.selfReviewsHidden === 0 &&
-                  data.quality.unlinkedCommits === 0 &&
-                  data.quality.missingMergedBy === 0 && <span>无异常</span>}
-              </div>
-            )}
 
             <UserTable
               users={filteredUsers}

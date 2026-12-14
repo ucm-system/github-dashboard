@@ -11,7 +11,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { TrendPoint } from "@/types/dashboard";
 
@@ -41,15 +41,10 @@ export default function TrendChart({ trends, bucket }: TrendChartProps) {
     [trends, bucket]
   );
 
-  const bucketLabel = bucket === "month" ? "按月" : bucket === "week" ? "按周" : "按日";
-
   return (
     <Card>
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <CardTitle>趋势</CardTitle>
-          <CardDescription>{bucketLabel}聚合的活动量变化</CardDescription>
-        </div>
+        <CardTitle>趋势</CardTitle>
         <ToggleGroup
           type="multiple"
           value={active}
