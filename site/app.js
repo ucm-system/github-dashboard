@@ -45,13 +45,6 @@
   const $ = (id) => document.getElementById(id);
   const num = (v) => (v === null || v === undefined ? "-" : Number(v).toLocaleString("zh-CN"));
 
-  function formatDuration(seconds) {
-    if (seconds === null || seconds === undefined) return "-";
-    if (seconds < 60) return `${Math.round(seconds)} 秒`;
-    if (seconds < 3600) return `${(seconds / 60).toFixed(1)} 分钟`;
-    if (seconds < 86400) return `${(seconds / 3600).toFixed(1)} 小时`;
-    return `${(seconds / 86400).toFixed(1)} 天`;
-  }
 
   function show(id) {
     $(id).hidden = false;
@@ -165,44 +158,6 @@
     show("trend-card");
   }
 
-  function renderFlow(data) {
-    const f = data.flow;
-    const items = [
-      {
-        label: "Cycle time p50",
-        value: formatDuration(f.cycleTimeP50),
-        extra: `p90 ${formatDuration(f.cycleTimeP90)}`,
-      },
-      {
-        label: "首次人工评审 p50",
-        value: formatDuration(f.timeToFirstReviewP50),
-        extra: `p90 ${formatDuration(f.timeToFirstReviewP90)}`,
-      },
-      {
-        label: "评审覆盖率",
-        value: f.reviewCoverage === null ? "-" : `${Math.round(f.reviewCoverage * 100)}%`,
-        extra: `${f.reviewedMergedCount}/${f.mergedPrCount} 个合入 PR`,
-      },
-      { label: "滞留 PR", value: String(f.stalePrCount), extra: "仍 open 且 14 天无更新" },
-      {
-        label: "PR 大小分布",
-        value: `S ${f.prSizeBuckets.S} · M ${f.prSizeBuckets.M}`,
-        extra: `L ${f.prSizeBuckets.L} · XL ${f.prSizeBuckets.XL}`,
-      },
-    ];
-
-    $("flow").innerHTML = items
-      .map(
-        (i) => `<div class="item">
-          <div class="label">${i.label}</div>
-          <div class="value">${i.value}</div>
-          <div class="extra muted">${i.extra}</div>
-        </div>`
-      )
-      .join("");
-    show("flow-card");
-  }
-
   function renderTable() {
     const data = state.data;
     if (!data) return;
@@ -303,7 +258,6 @@
       renderHeader(data);
       renderKpis(data);
       renderTrend(data);
-      renderFlow(data);
       renderTable();
       $("loading").hidden = true;
     } catch (error) {

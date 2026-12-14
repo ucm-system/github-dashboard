@@ -13,7 +13,6 @@ import { AppHeader } from "@/components/dashboard/app-header";
 import { TimeRangePicker } from "@/components/dashboard/time-range-picker";
 import { KpiCards } from "@/components/dashboard/kpi-cards";
 import { ContributionHeatmap } from "@/components/dashboard/contribution-heatmap";
-import { FlowMetricsPanel } from "@/components/dashboard/flow-metrics-panel";
 import { UserTable } from "@/components/dashboard/user-table";
 import { UserDrawer } from "@/components/dashboard/user-drawer";
 import { RepositoryGrid } from "@/components/dashboard/repository-grid";
@@ -190,8 +189,6 @@ function Dashboard() {
             {data?.trends && data.meta.bucket === "day" && (
               <ContributionHeatmap trends={data.trends} metric="commits" />
             )}
-
-            {data && <FlowMetricsPanel flow={data.flow} />}
 
             {data && (
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

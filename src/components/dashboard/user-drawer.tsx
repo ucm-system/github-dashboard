@@ -8,10 +8,12 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ExternalLink } from "lucide-react";
-import { formatDate } from "@/lib/format";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ExternalLink, GitCommit, GitMerge, GitPullRequest, MessageSquare } from "lucide-react";
+import { formatDate, formatNumber } from "@/lib/format";
 import type { UserActivity, UserStatistics } from "@/types/dashboard";
 
 interface UserDrawerProps {
@@ -31,11 +33,44 @@ const STATE_LABEL: Record<string, string> = {
   DISMISSED: "已撤销",
 };
 
+function stateClass(state: string): string {
+  switch (state) {
+    case "merged":
+    case "APPROVED":
+      return "border-positive/40 text-positive";
+    case "open":
+      return "border-primary/40 text-primary";
+    case "CHANGES_REQUESTED":
+      return "border-amber-500/40 text-amber-600 dark:text-amber-400";
+    default:
+      return "text-muted-foreground";
+  }
+}
+
+function ItemLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="group flex items-start gap-1.5 font-medium leading-snug hover:underline"
+    >
+      <span className="line-clamp-2">{children}</span>
+      <ExternalLink className="mt-0.5 h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-70" />
+    </a>
+  );
+}
+
+function Empty({ text }: { text: string }) {
+  return <p className="py-10 text-center text-sm text-muted-foreground">{text}</p>;
+}
+
 export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: UserDrawerProps) {
   const [state, setState] = useState<{ key: string | null; activity: UserActivity | null }>({
     key: null,
     activity: null,
   });
+  const [tab, setTab] = useState("prs");
 
   const key = user ? `${user.userId}:${repositoryId}:${rangeQuery}` : null;
 
@@ -60,144 +95,151 @@ export function UserDrawer({ user, repositoryId, rangeQuery, onOpenChange }: Use
   const activity = state.key === key ? state.activity : null;
   const loading = !!key && state.key !== key;
 
+  const stats = user
+    ? [
+        { label: "Commits", value: user.commitCount, icon: GitCommit },
+        { label: "PR 提出", value: user.prOpenedCount, icon: GitPullRequest },
+        { label: "评审意见", value: user.reviewCount, icon: MessageSquare },
+        { label: "执行合入", value: user.mergeCount, icon: GitMerge },
+      ]
+    : [];
+
   return (
     <Sheet open={!!user} onOpenChange={onOpenChange}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-        <SheetHeader>
-          <SheetTitle>{user?.userName}</SheetTitle>
-          <SheetDescription>
-            {user?.userRealName ? `${user.userRealName} · ` : ""}
-            区间内活动明细（每类最多 50 条）
-          </SheetDescription>
+      <SheetContent className="flex w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-xl">
+        <SheetHeader className="space-y-3 border-b p-5">
+          <div className="flex items-center gap-3">
+            <Avatar className="h-11 w-11">
+              <AvatarImage src={user?.userAvatar ?? undefined} alt="" />
+              <AvatarFallback>{user?.userName.charAt(0).toUpperCase()}</AvatarFallback>
+            </Avatar>
+            <div className="min-w-0">
+              <SheetTitle className="flex items-center gap-2 truncate">
+                {user?.userName}
+                {user?.isBot && <Badge variant="secondary">bot</Badge>}
+              </SheetTitle>
+              <SheetDescription className="truncate">
+                {user?.userRealName ? `${user.userRealName} · ` : ""}
+                当前区间的活动明细（每类最多 50 条）
+              </SheetDescription>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {stats.map((stat) => {
+              const Icon = stat.icon;
+              return (
+                <div key={stat.label} className="rounded-lg border bg-muted/40 px-3 py-2">
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    {stat.label}
+                  </div>
+                  <div className="mt-0.5 text-lg font-semibold tabular-nums">
+                    {formatNumber(stat.value)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </SheetHeader>
 
-        {loading && (
-          <div className="mt-6 space-y-2">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <Skeleton key={i} className="h-12 w-full" />
-            ))}
-          </div>
-        )}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {loading ? (
+            <div className="space-y-3 p-5">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} className="h-16 w-full" />
+              ))}
+            </div>
+          ) : activity ? (
+            <Tabs value={tab} onValueChange={setTab} className="flex h-full flex-col">
+              <TabsList className="sticky top-0 z-10 mx-5 mt-4 grid w-auto grid-cols-4">
+                <TabsTrigger value="prs">PR {activity.pullRequests.length}</TabsTrigger>
+                <TabsTrigger value="reviews">评审 {activity.reviews.length}</TabsTrigger>
+                <TabsTrigger value="merges">合入 {activity.merges.length}</TabsTrigger>
+                <TabsTrigger value="commits">提交 {activity.commits.length}</TabsTrigger>
+              </TabsList>
 
-        {!loading && activity && (
-          <div className="mt-6 space-y-6 text-sm">
-            <section>
-              <h3 className="mb-2 font-semibold">PR（{activity.pullRequests.length}）</h3>
-              {activity.pullRequests.length === 0 ? (
-                <p className="text-muted-foreground">无</p>
-              ) : (
-                <ul className="space-y-2">
-                  {activity.pullRequests.map((pr) => (
-                    <li key={pr.number} className="rounded-md border p-2">
-                      <a
-                        href={pr.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-1 font-medium hover:underline"
-                      >
-                        <span className="truncate">
-                          #{pr.number} {pr.title}
-                        </span>
-                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
-                      </a>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <Badge variant="outline">{STATE_LABEL[pr.state] ?? pr.state}</Badge>
+              <TabsContent value="prs" className="mt-0 divide-y px-5 pb-6">
+                {activity.pullRequests.length === 0 ? (
+                  <Empty text="该区间没有 PR" />
+                ) : (
+                  activity.pullRequests.map((pr) => (
+                    <div key={pr.number} className="py-3">
+                      <ItemLink href={pr.url}>
+                        #{pr.number} {pr.title}
+                      </ItemLink>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <Badge variant="outline" className={stateClass(pr.state)}>
+                          {STATE_LABEL[pr.state] ?? pr.state}
+                        </Badge>
                         <span>提出 {formatDate(pr.createdAt)}</span>
                         {pr.mergedAt && <span>合入 {formatDate(pr.mergedAt)}</span>}
-                        <span className="text-positive">+{pr.additions}</span>
-                        <span className="text-negative">-{pr.deletions}</span>
+                        <span className="text-positive">+{formatNumber(pr.additions)}</span>
+                        <span className="text-negative">-{formatNumber(pr.deletions)}</span>
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                    </div>
+                  ))
+                )}
+              </TabsContent>
 
-            <section>
-              <h3 className="mb-2 font-semibold">评审（{activity.reviews.length}）</h3>
-              {activity.reviews.length === 0 ? (
-                <p className="text-muted-foreground">无</p>
-              ) : (
-                <ul className="space-y-2">
-                  {activity.reviews.map((review, i) => (
-                    <li key={`${review.prNumber}-${i}`} className="rounded-md border p-2">
-                      <a
-                        href={review.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-1 font-medium hover:underline"
-                      >
-                        <span className="truncate">
-                          #{review.prNumber} {review.prTitle}
-                        </span>
-                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
-                      </a>
-                      <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-                        <Badge variant="outline">{STATE_LABEL[review.state] ?? review.state}</Badge>
+              <TabsContent value="reviews" className="mt-0 divide-y px-5 pb-6">
+                {activity.reviews.length === 0 ? (
+                  <Empty text="该区间没有评审" />
+                ) : (
+                  activity.reviews.map((review, i) => (
+                    <div key={`${review.prNumber}-${i}`} className="py-3">
+                      <ItemLink href={review.url}>
+                        #{review.prNumber} {review.prTitle}
+                      </ItemLink>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <Badge variant="outline" className={stateClass(review.state)}>
+                          {STATE_LABEL[review.state] ?? review.state}
+                        </Badge>
                         <span>{formatDate(review.submittedAt)}</span>
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                    </div>
+                  ))
+                )}
+              </TabsContent>
 
-            <section>
-              <h3 className="mb-2 font-semibold">执行合入（{activity.merges.length}）</h3>
-              {activity.merges.length === 0 ? (
-                <p className="text-muted-foreground">无</p>
-              ) : (
-                <ul className="space-y-2">
-                  {activity.merges.map((merge) => (
-                    <li key={merge.number} className="rounded-md border p-2">
-                      <a
-                        href={merge.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-1 font-medium hover:underline"
-                      >
-                        <span className="truncate">
-                          #{merge.number} {merge.title}
-                        </span>
-                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
-                      </a>
-                      <div className="text-xs text-muted-foreground">
+              <TabsContent value="merges" className="mt-0 divide-y px-5 pb-6">
+                {activity.merges.length === 0 ? (
+                  <Empty text="该区间没有执行合入" />
+                ) : (
+                  activity.merges.map((merge) => (
+                    <div key={merge.number} className="py-3">
+                      <ItemLink href={merge.url}>
+                        #{merge.number} {merge.title}
+                      </ItemLink>
+                      <div className="mt-1 text-xs text-muted-foreground">
                         合入 {formatDate(merge.mergedAt)}
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+                    </div>
+                  ))
+                )}
+              </TabsContent>
 
-            <section>
-              <h3 className="mb-2 font-semibold">Commits（{activity.commits.length}）</h3>
-              {activity.commits.length === 0 ? (
-                <p className="text-muted-foreground">无</p>
-              ) : (
-                <ul className="space-y-2">
-                  {activity.commits.map((commit) => (
-                    <li key={commit.sha} className="rounded-md border p-2">
-                      <a
-                        href={commit.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-start gap-1 font-medium hover:underline"
-                      >
-                        <span className="truncate">{commit.message}</span>
-                        <ExternalLink className="mt-0.5 h-3 w-3 shrink-0" />
-                      </a>
-                      <div className="text-xs text-muted-foreground">
-                        {commit.sha.slice(0, 7)} · {formatDate(commit.commitDate)}
-                        {commit.prNumber ? ` · #${commit.prNumber}` : ""}
+              <TabsContent value="commits" className="mt-0 divide-y px-5 pb-6">
+                {activity.commits.length === 0 ? (
+                  <Empty text="该区间没有提交" />
+                ) : (
+                  activity.commits.map((commit) => (
+                    <div key={commit.sha} className="py-3">
+                      <ItemLink href={commit.url}>{commit.message}</ItemLink>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <code className="rounded bg-muted px-1 py-0.5">{commit.sha.slice(0, 7)}</code>
+                        <span>{formatDate(commit.commitDate)}</span>
+                        {commit.prNumber && <span>#{commit.prNumber}</span>}
                       </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          </div>
-        )}
+                    </div>
+                  ))
+                )}
+              </TabsContent>
+            </Tabs>
+          ) : (
+            <Empty text="没有取到明细数据" />
+          )}
+        </div>
       </SheetContent>
     </Sheet>
   );
