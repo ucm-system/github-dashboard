@@ -50,3 +50,5 @@ __tests__
 Thumbs.db
 *.log
 *.tmp
+# 文档与截图（不进镜像）
+docs

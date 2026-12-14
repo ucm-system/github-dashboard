@@ -5,15 +5,6 @@ export function formatNumber(value: number | null | undefined): string {
   return value.toLocaleString("zh-CN");
 }
 
-/** 秒 → 人类可读时长（保留一位小数）。 */
-export function formatDuration(seconds: number | null | undefined): string {
-  if (seconds === null || seconds === undefined) return "-";
-  if (seconds < 60) return `${Math.round(seconds)} 秒`;
-  if (seconds < 3600) return `${(seconds / 60).toFixed(1)} 分钟`;
-  if (seconds < 86400) return `${(seconds / 3600).toFixed(1)} 小时`;
-  return `${(seconds / 86400).toFixed(1)} 天`;
-}
-
 /** ISO 时间 → "2 小时前"。 */
 export function formatRelativeTime(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return "从未";
@@ -38,10 +29,6 @@ export function formatDate(iso: string | null | undefined): string {
   });
 }
 
-export function formatDateOnly(iso: string | null | undefined): string {
-  if (!iso) return "-";
-  return new Date(iso).toLocaleDateString("zh-CN");
-}
 
 /** 环比变化：返回百分比与方向。 */
 export function delta(current: number, previous: number | null | undefined): {

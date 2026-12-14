@@ -24,7 +24,7 @@ import { readToken } from "@/lib/crypto";
 import { DEFAULT_TIMEZONE } from "@/lib/time-range";
 
 /**
- * 唯一的同步管线。`/api/sync` 与 `/api/statistics/refresh` 都只做参数适配，
+ * 唯一的同步管线。`/api/sync` 只做参数适配，
  * 之前两份 200+ 行的重复逻辑已经合并到这里。
  *
  * 流程（增量模式）：

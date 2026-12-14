@@ -1,17 +1,23 @@
 # GitHub Dashboard
 
-基于 Next.js 的 GitHub 贡献看板：多仓库管理、增量同步、活动量与评审流程指标、CSV 导出。
+基于 Next.js 的 GitHub 贡献看板：多仓库管理、增量同步、活动量指标、CSV 导出。
+
+![看板（浅色）](docs/screenshots/dashboard-light.png)
+
+| 深色模式 | 用户明细 | 仓库页 |
+|---|---|---|
+| ![深色](docs/screenshots/dashboard-dark.png) | ![用户明细](docs/screenshots/user-drawer.png) | ![仓库页](docs/screenshots/repositories.png) |
 
 ## 功能特性
 
 - **多仓库管理** — 每个仓库独立配置 GitHub Token（加密存储）
 - **口径 v2 指标** — commits、PR 提出/合入/关闭、评审意见、批准、行内评论、执行合入、issue、代码变更
-- **流程指标** — cycle time、首次人工评审、评审覆盖率、滞留 PR、PR 大小分布
-- **默认排除** self-review 与 bot 账号，界面提供开关并提示"已隐藏 N 条"
+- **评审覆盖率** — 合入的 PR 中有人工评审的比例
+- **默认排除** self-review 与 bot 账号，界面提供开关
 - **增量同步** — GraphQL 批量 + `updated_at` 游标 + ETag 条件请求 + 限流退避
 - **异步同步任务** — 立即返回 jobId，页面轮询阶段与计数
-- **数据新鲜度** — 上次同步时间、数据覆盖区间、过期提示、数据质量徽标
-- **下钻** — 点击用户查看 PR / 评审 / commit 明细
+- **数据新鲜度** — 仓库页显示上次同步时间与失败/过期状态
+- **下钻** — 点击用户查看 PR / 评审 / 合入 / commit 明细
 - **深色模式、响应式、CSV 导出、URL 状态**
 
 指标定义集中在 `src/lib/metrics/registry.ts`，页面表格、CSV、统计口径页共用同一份。
@@ -85,6 +91,43 @@ curl "http://localhost:3000/api/sync/status?jobId=<jobId>"
 
 统计接口可选参数：`includeBots`、`includeSelfReviews`（默认 0）、`trends`、`previous`（默认 1）。
 
+响应示例见 [docs/mock/statistics-response.json](docs/mock/statistics-response.json)（真实响应裁剪：近 90 天、前 5 位用户、头像置空），可直接用于对接调试：
+
+```jsonc
+{
+  "meta": {
+    "from": "2026-09-15",
+    "to": "2026-12-14",
+    "timezone": "Asia/Shanghai",
+    "isStale": false
+  },
+  "totals": {
+    "commits": 1921,
+    "prOpened": 442,
+    "prMerged": 292,
+    "reviews": 526,
+    "users": 74
+  },
+  "users": [
+    {
+      "userName": "Infinite666",
+      "commitCount": 6,
+      "prMergedCount": 1,
+      "reviewCount": 15
+    }
+  ],
+  "trends": [
+    {
+      "date": "2026-12-14",
+      "commits": 97,
+      "prOpened": 5,
+      "prMerged": 9,
+      "reviews": 11
+    }
+  ]
+}
+```
+
 ## 数据库迁移
 
 `src/storage/database/migrations.ts` 按版本顺序执行，用 `PRAGMA user_version` 记录已应用版本，
@@ -93,18 +136,24 @@ curl "http://localhost:3000/api/sync/status?jobId=<jobId>"
 ## 部署
 
 ```bash
-cd frontend-sqlite
-docker build -t github-dashboard:latest .
+docker pull ghcr.io/ucm-system/github-dashboard:1.8.0
 kubectl apply -f k8s/deploy.yaml
 ```
 
 CronJob 使用 `curlimages/curl` 调用 API 触发同步；探针指向 `/api/health`。
 
+## CI
+
+| Workflow | 触发 | 作用 |
+|---|---|---|
+| `.github/workflows/ci.yml` | push / PR | 门禁：lint、类型检查、构建 |
+| `.github/workflows/release.yml` | `v*` tag / 手动 | 构建并推送镜像到 GHCR（`1.8.0`、`1.8`、`sha-*`、`latest`） |
+
 ## 技术栈
 
 - Next.js 16 + React 19 + Tailwind CSS 4
 - SQLite (libsql) + Drizzle ORM + 版本化迁移
-- Shadcn/UI + Recharts + next-themes
+- shadcn/ui + Recharts + next-themes
 - GitHub GraphQL + REST API
 - Kubernetes CronJob + curl
 

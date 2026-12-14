@@ -1,0 +1,289 @@
+{
+  "users": [
+    {
+      "userId": "0194e20edec5e8ddacb4f7c7aa8a3ccd",
+      "userName": "Infinite666",
+      "userAvatar": null,
+      "userRealName": null,
+      "isBot": false,
+      "commitCount": 6,
+      "prOpenedCount": 1,
+      "prMergedCount": 1,
+      "prClosedCount": 0,
+      "prStillOpenCount": 0,
+      "reviewCount": 15,
+      "selfReviewCount": 0,
+      "validReviewCount": 14,
+      "approvalCount": 32,
+      "inlineCommentCount": 35,
+      "issueCommentCount": 0,
+      "mergeCount": 21,
+      "issueCount": 0,
+      "additions": 4,
+      "deletions": 1
+    },
+    {
+      "userId": "046e81c805d87cbfe5addfe97e51899b",
+      "userName": "liuchen-er",
+      "userAvatar": null,
+      "userRealName": null,
+      "isBot": false,
+      "commitCount": 223,
+      "prOpenedCount": 16,
+      "prMergedCount": 11,
+      "prClosedCount": 2,
+      "prStillOpenCount": 3,
+      "reviewCount": 0,
+      "selfReviewCount": 3,
+      "validReviewCount": 0,
+      "approvalCount": 0,
+      "inlineCommentCount": 2,
+      "issueCommentCount": 0,
+      "mergeCount": 6,
+      "issueCount": 0,
+      "additions": 39444,
+      "deletions": 5162
+    },
+    {
+      "userId": "08982a8eec7542dae4ea3bcb37304715",
+      "userName": "yumingyue624",
+      "userAvatar": null,
+      "userRealName": null,
+      "isBot": false,
+      "commitCount": 50,
+      "prOpenedCount": 10,
+      "prMergedCount": 6,
+      "prClosedCount": 2,
+      "prStillOpenCount": 4,
+      "reviewCount": 16,
+      "selfReviewCount": 20,
+      "validReviewCount": 16,
+      "approvalCount": 0,
+      "inlineCommentCount": 33,
+      "issueCommentCount": 0,
+      "mergeCount": 0,
+      "issueCount": 0,
+      "additions": 12571,
+      "deletions": 474
+    },
+    {
+      "userId": "0a0a10d34e35aae7c663d0e2f9e2c6e6",
+      "userName": "Dier-SZ",
+      "userAvatar": null,
+      "userRealName": null,
+      "isBot": false,
+      "commitCount": 9,
+      "prOpenedCount": 3,
+      "prMergedCount": 2,
+      "prClosedCount": 0,
+      "prStillOpenCount": 1,
+      "reviewCount": 9,
+      "selfReviewCount": 16,
+      "validReviewCount": 9,
+      "approvalCount": 1,
+      "inlineCommentCount": 31,
+      "issueCommentCount": 0,
+      "mergeCount": 0,
+      "issueCount": 0,
+      "additions": 3198,
+      "deletions": 408
+    },
+    {
+      "userId": "0ea2bbdca80682e010d0216c3864b95e",
+      "userName": "silveryshine",
+      "userAvatar": null,
+      "userRealName": null,
+      "isBot": false,
+      "commitCount": 4,
+      "prOpenedCount": 1,
+      "prMergedCount": 1,
+      "prClosedCount": 0,
+      "prStillOpenCount": 0,
+      "reviewCount": 0,
+      "selfReviewCount": 20,
+      "validReviewCount": 0,
+      "approvalCount": 0,
+      "inlineCommentCount": 20,
+      "issueCommentCount": 0,
+      "mergeCount": 0,
+      "issueCount": 0,
+      "additions": 5735,
+      "deletions": 6
+    }
+  ],
+  "totals": {
+    "commits": 1921,
+    "prOpened": 442,
+    "prMerged": 292,
+    "prClosed": 113,
+    "prStillOpen": 93,
+    "reviews": 526,
+    "selfReviews": 444,
+    "validReviews": 377,
+    "approvals": 402,
+    "inlineComments": 1518,
+    "issueComments": 75,
+    "merges": 292,
+    "issues": 74,
+    "additions": 859464,
+    "deletions": 104791,
+    "users": 74
+  },
+  "previousTotals": {
+    "commits": 1109,
+    "prOpened": 304,
+    "prMerged": 232,
+    "prClosed": 49,
+    "prStillOpen": 80,
+    "reviews": 246,
+    "selfReviews": 348,
+    "validReviews": 226,
+    "approvals": 291,
+    "inlineComments": 738,
+    "issueComments": 20,
+    "merges": 232,
+    "issues": 38,
+    "additions": 507712,
+    "deletions": 73470,
+    "users": 46
+  },
+  "flow": {
+    "mergedPrCount": 292,
+    "cycleTimeP50": 72994,
+    "cycleTimeP90": 522961,
+    "timeToFirstReviewP50": 14097,
+    "timeToFirstReviewP90": 155344,
+    "reviewedMergedCount": 278,
+    "reviewCoverage": 0.952054794520548,
+    "stalePrCount": 75,
+    "prSizeBuckets": {
+      "S": 82,
+      "M": 58,
+      "L": 54,
+      "XL": 98
+    }
+  },
+  "quality": {
+    "unlinkedCommits": 311,
+    "missingMergedBy": 0,
+    "botsHidden": 5,
+    "selfReviewsHidden": 444,
+    "dataFrom": "2025-07-10T06:54:37.000Z",
+    "dataTo": "2026-12-14T08:49:56.000Z"
+  },
+  "trends": [
+    {
+      "date": "2026-11-29",
+      "commits": 17,
+      "prOpened": 3,
+      "prMerged": 3,
+      "reviews": 0
+    },
+    {
+      "date": "2026-11-30",
+      "commits": 65,
+      "prOpened": 13,
+      "prMerged": 7,
+      "reviews": 64
+    },
+    {
+      "date": "2026-12-01",
+      "commits": 47,
+      "prOpened": 5,
+      "prMerged": 7,
+      "reviews": 4
+    },
+    {
+      "date": "2026-12-02",
+      "commits": 28,
+      "prOpened": 6,
+      "prMerged": 3,
+      "reviews": 5
+    },
+    {
+      "date": "2026-12-03",
+      "commits": 19,
+      "prOpened": 3,
+      "prMerged": 1,
+      "reviews": 12
+    },
+    {
+      "date": "2026-12-04",
+      "commits": 32,
+      "prOpened": 6,
+      "prMerged": 6,
+      "reviews": 4
+    },
+    {
+      "date": "2026-12-05",
+      "commits": 26,
+      "prOpened": 2,
+      "prMerged": 1,
+      "reviews": 0
+    },
+    {
+      "date": "2026-12-07",
+      "commits": 46,
+      "prOpened": 6,
+      "prMerged": 7,
+      "reviews": 4
+    },
+    {
+      "date": "2026-12-08",
+      "commits": 40,
+      "prOpened": 6,
+      "prMerged": 4,
+      "reviews": 4
+    },
+    {
+      "date": "2026-12-09",
+      "commits": 22,
+      "prOpened": 7,
+      "prMerged": 2,
+      "reviews": 3
+    },
+    {
+      "date": "2026-12-10",
+      "commits": 74,
+      "prOpened": 5,
+      "prMerged": 3,
+      "reviews": 11
+    },
+    {
+      "date": "2026-12-11",
+      "commits": 60,
+      "prOpened": 6,
+      "prMerged": 5,
+      "reviews": 7
+    },
+    {
+      "date": "2026-12-12",
+      "commits": 17,
+      "prOpened": 0,
+      "prMerged": 1,
+      "reviews": 0
+    },
+    {
+      "date": "2026-12-14",
+      "commits": 97,
+      "prOpened": 5,
+      "prMerged": 9,
+      "reviews": 11
+    }
+  ],
+  "meta": {
+    "from": "2026-09-15",
+    "to": "2026-12-14",
+    "fromTs": 1789466188,
+    "toExclusiveTs": 1797242188,
+    "timezone": "Asia/Shanghai",
+    "mode": "rolling",
+    "includeBots": false,
+    "includeSelfReviews": false,
+    "lastSyncedAt": "2026-12-14T09:21:27.000Z",
+    "lastSyncStatus": "success",
+    "isStale": false,
+    "bucket": "day"
+  },
+  "_note": "示例数据：GET /api/statistics 的响应（区间取近 90 天，用户截取前 5 位，头像置空）"
+}

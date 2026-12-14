@@ -1,4 +1,3 @@
-import type { MetricDefinition } from "@/lib/metrics/registry";
 
 export interface Repository {
   id: string;
@@ -161,5 +160,3 @@ export interface UserActivity {
   }>;
   merges: Array<{ number: number; title: string | null; mergedAt: string; url: string }>;
 }
-
-export type { MetricDefinition };

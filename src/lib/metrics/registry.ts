@@ -285,7 +285,6 @@ export const METRIC_TOTALS_KEY: Record<string, string> = {
 };
 
 export const USER_METRICS = METRICS.filter((m) => m.scope === "user");
-export const REPO_METRICS = METRICS.filter((m) => m.scope === "repo");
 
 /** 口径通用规则，Methodology 页顶部展示。 */
 export const GLOBAL_RULES: string[] = [
