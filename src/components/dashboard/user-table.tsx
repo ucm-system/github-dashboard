@@ -228,13 +228,7 @@ export function UserTable({
                             </button>
                           </TooltipTrigger>
                           <TooltipContent className="max-w-xs text-xs">
-                            <p className="font-medium">{column.formula}</p>
-                            <p className="mt-1 text-muted-foreground">归属：{column.attribution}</p>
-                            {column.excludes.length > 0 && (
-                              <p className="mt-1 text-muted-foreground">
-                                排除：{column.excludes.join("；")}
-                              </p>
-                            )}
+                            {column.summary ?? column.formula}
                           </TooltipContent>
                         </Tooltip>
                       </TableHead>

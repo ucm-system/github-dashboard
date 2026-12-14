@@ -44,11 +44,15 @@ function isStale(repo: Repository): boolean {
   return Date.now() - new Date(repo.lastSyncedAt).getTime() > STALE_MS;
 }
 
-function syncStatusLabel(repo: Repository): { text: string; tone: "ok" | "warn" | "error" } {
+/**
+ * 只在异常/过期时给状态文案：健康态不挂"正常"徽标，
+ * 从未同步时时间那一行已经写了"从未"，不再重复一遍。
+ */
+function syncState(repo: Repository): { text: string | null; tone: "ok" | "warn" | "error" } {
   if (repo.lastSyncStatus === "error") return { text: "上次同步失败", tone: "error" };
-  if (!repo.lastSyncedAt) return { text: "从未同步", tone: "warn" };
+  if (!repo.lastSyncedAt) return { text: null, tone: "warn" };
   if (isStale(repo)) return { text: "数据可能已过期", tone: "warn" };
-  return { text: "正常", tone: "ok" };
+  return { text: null, tone: "ok" };
 }
 
 /**
@@ -99,7 +103,7 @@ export function RepositoryGrid({
 
       <div className="space-y-3">
         {repositories.map((repo) => {
-          const status = syncStatusLabel(repo);
+          const status = syncState(repo);
           return (
             <Card key={repo.id}>
               <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center">
@@ -141,17 +145,17 @@ export function RepositoryGrid({
                         </span>
                       )}
                     </span>
-                    <span
-                      className={
-                        status.tone === "error"
-                          ? "text-destructive"
-                          : status.tone === "warn"
-                            ? "text-amber-600 dark:text-amber-400"
-                            : "text-muted-foreground"
-                      }
-                    >
-                      {status.text}
-                    </span>
+                    {status.text && (
+                      <span
+                        className={
+                          status.tone === "error"
+                            ? "text-destructive"
+                            : "text-amber-600 dark:text-amber-400"
+                        }
+                      >
+                        {status.text}
+                      </span>
+                    )}
                     {repo.defaultBranch && (
                       <span className="text-muted-foreground">默认分支：{repo.defaultBranch}</span>
                     )}

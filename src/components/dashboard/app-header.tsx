@@ -1,13 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -38,11 +37,21 @@ export function AppHeader({
   onAddRepository,
   onOpenUserManager,
 }: AppHeaderProps) {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
+  // 主题在服务端拿不到（next-themes 依赖 localStorage）。
+  // useSyncExternalStore 的服务端快照为 false、客户端为 true，
+  // 挂载前固定按浅色渲染，避免 hydration 不匹配。
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  );
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [token, setToken] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  const isDark = mounted && resolvedTheme === "dark";
 
   const submit = async () => {
     if (!url.trim()) return;
@@ -92,10 +101,10 @@ export function AppHeader({
           <Button
             variant="outline"
             size="icon"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            aria-label={theme === "dark" ? "切换到浅色主题" : "切换到深色主题"}
+            onClick={() => setTheme(isDark ? "light" : "dark")}
+            aria-label={isDark ? "切换到浅色主题" : "切换到深色主题"}
           >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
 
           <Dialog open={open} onOpenChange={setOpen}>
@@ -105,10 +114,9 @@ export function AppHeader({
                 添加仓库
               </Button>
             </DialogTrigger>
-            <DialogContent>
+            <DialogContent aria-describedby={undefined}>
               <DialogHeader>
                 <DialogTitle>添加仓库</DialogTitle>
-                <DialogDescription>添加一个要统计的 GitHub 仓库</DialogDescription>
               </DialogHeader>
               <div className="space-y-4">
                 <div className="space-y-2">

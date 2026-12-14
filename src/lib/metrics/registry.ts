@@ -13,8 +13,10 @@ export interface MetricDefinition {
   /** 界面展示名 */
   label: string;
   group: MetricGroup;
-  /** 公式 / 判定条件 */
+  /** 公式 / 判定条件（口径页展示，保留精确字段名） */
   formula: string;
+  /** 悬浮提示用的一句话说明，不出现字段名 */
+  summary?: string;
   /** 归属对象 */
   attribution: string;
   /** 排除项 */
@@ -38,6 +40,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "commitCount",
     label: "Commits",
+    summary: "区间内的提交数，同一提交只算一次",
     group: "activity",
     formula: "commit_date 落在区间内的 commit 条数（按 repository_id + sha 去重）",
     attribution: "commit 作者（未关联 GitHub 账号的单独计入「未关联」，不进个人榜）",
@@ -48,6 +51,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "prOpenedCount",
     label: "PR 提出",
+    summary: "区间内提出的 PR 数",
     group: "activity",
     formula: "created_at 落在区间内的 PR 数（不看当前状态）",
     attribution: "PR 作者",
@@ -58,6 +62,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "prMergedCount",
     label: "PR 合入",
+    summary: "区间内合入的 PR 数",
     group: "activity",
     formula: "state = merged 且 merged_at 落在区间内",
     attribution: "PR 作者",
@@ -68,6 +73,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "prClosedCount",
     label: "PR 关闭",
+    summary: "区间内关闭且未合入的 PR 数",
     group: "activity",
     formula: "state = closed（未合入）且 closed_at 落在区间内",
     attribution: "PR 作者",
@@ -78,6 +84,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "prStillOpenCount",
     label: "当前仍 open",
+    summary: "目前仍未关闭的 PR 数，不随区间变化",
     group: "activity",
     formula: "state = open 的 PR 数（当前快照，不随区间变化）",
     attribution: "PR 作者",
@@ -88,6 +95,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "reviewCount",
     label: "评审意见",
+    summary: "区间内提交的评审意见数，不含批准",
     group: "review",
     formula: "submitted_at 落在区间内、state = COMMENTED 的 review 数",
     attribution: "reviewer",
@@ -98,6 +106,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "selfReviewCount",
     label: "自评",
+    summary: "作者给自己 PR 提的评审意见数",
     group: "review",
     formula: "reviewer = PR 作者 的 COMMENTED review 数（单列，不进主榜）",
     attribution: "reviewer",
@@ -108,6 +117,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "validReviewCount",
     label: "意见后有改动",
+    summary: "提完意见后，该 PR 又有了新提交",
     group: "review",
     formula: "COMMENTED review 之后，同一 PR 上存在 commit_date 更晚的 commit",
     attribution: "reviewer",
@@ -119,6 +129,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "approvalCount",
     label: "批准",
+    summary: "区间内给出的批准数，同一人对同一 PR 只算一次",
     group: "review",
     formula: "按 (PR, reviewer) 取区间结束前的最新一条 review，状态为 APPROVED 计 1 次",
     attribution: "reviewer",
@@ -129,6 +140,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "inlineCommentCount",
     label: "行内评论",
+    summary: "区间内写在代码行上的评论数",
     group: "review",
     formula: "created_at 落在区间内的仓库级 inline review comment 数",
     attribution: "评论者",
@@ -139,6 +151,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "issueCommentCount",
     label: "Issue 评论",
+    summary: "区间内的 issue 评论数，不含 PR 下的评论",
     group: "review",
     formula: "created_at 落在区间内、且不属于 PR 的 issue comment 数",
     attribution: "评论者",
@@ -149,6 +162,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "mergeCount",
     label: "执行合入",
+    summary: "区间内由该用户点击合入的 PR 数",
     group: "activity",
     formula: "state = merged 且 merged_at 落在区间内，按 merged_by 计数",
     attribution: "合入执行者（与 PR 作者分开统计）",
@@ -159,6 +173,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "issueCount",
     label: "Issues",
+    summary: "区间内提出的 issue 数",
     group: "activity",
     formula: "created_at 落在区间内的 issue 数",
     attribution: "issue 作者",
@@ -169,6 +184,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "additions",
     label: "+ 新增行",
+    summary: "区间内合入的 PR 的新增行数",
     group: "activity",
     formula: "区间内合入的 PR 的 additions 之和",
     attribution: "PR 作者",
@@ -179,6 +195,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "deletions",
     label: "- 删除行",
+    summary: "区间内合入的 PR 的删除行数",
     group: "activity",
     formula: "区间内合入的 PR 的 deletions 之和",
     attribution: "PR 作者",
@@ -217,6 +234,7 @@ export const METRICS: MetricDefinition[] = [
   {
     id: "reviewCoverage",
     label: "评审覆盖率",
+    summary: "合入的 PR 里，至少有一条人工评审的比例",
     group: "flow",
     formula: "区间内合入的 PR 中，至少有 1 条人工 review 的比例",
     attribution: "仓库",

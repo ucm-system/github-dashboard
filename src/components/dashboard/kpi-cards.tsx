@@ -110,13 +110,7 @@ export function KpiCards({ totals, previous, flow }: KpiCardsProps) {
                       </span>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-xs text-xs">
-                      <p className="font-medium">{definition.formula}</p>
-                      <p className="mt-1 text-muted-foreground">归属：{definition.attribution}</p>
-                      {definition.excludes.length > 0 && (
-                        <p className="mt-1 text-muted-foreground">
-                          排除：{definition.excludes.join("；")}
-                        </p>
-                      )}
+                      {definition.summary ?? definition.formula}
                     </TooltipContent>
                   </Tooltip>
                 ) : (

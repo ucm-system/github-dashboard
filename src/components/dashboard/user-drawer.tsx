@@ -14,7 +14,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ExternalLink, GitCommit, GitMerge, GitPullRequest, MessageSquare } from "lucide-react";
 import { formatDate, formatNumber } from "@/lib/format";
 import type { UserActivity, UserStatistics } from "@/types/dashboard";
@@ -69,7 +69,6 @@ function EmptyState({ text }: { text: string }) {
     <Empty className="border-0 py-10">
       <EmptyHeader>
         <EmptyTitle className="text-sm font-normal text-muted-foreground">{text}</EmptyTitle>
-        <EmptyDescription className="sr-only">该分类在当前区间没有记录</EmptyDescription>
       </EmptyHeader>
     </Empty>
   );

@@ -46,8 +46,7 @@ export function MethodologyPanel() {
               增量拉取，并使用 ETag 条件请求。
             </li>
             <li>
-              所有原始数据写入本地 SQLite（libsql），页面上的数字都从本地库实时聚合，不直接请求
-              GitHub。
+              所有原始数据缓存在本地数据库，页面上的数字都从本地库实时聚合，不直接请求 GitHub。
             </li>
           </ul>
         </section>
